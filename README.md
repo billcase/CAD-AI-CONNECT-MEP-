@@ -19,5 +19,75 @@ Ho tro dong bo 5 he Co Dien (MEP): (Nếu dùng chung với HVAC15 hoạc HVAC23
   - Ong Isometric: ISO / DIMISO / TKISO                     [ISO_DRAW]
   - Ong dien Conduit & Hop chia: EE / CHB / TKDIEN          [BILL_CONDUIT]
 
-Tac gia: Le Ngoc Bach
-Email  : Ngocbach@gmail.com | Tel: 0985600078
+Hỗ trợ kết nối 71 tools:
+cad_info
+cad_list_drawings
+cad_use_drawing
+cad_new_drawing
+cad_open_drawing
+cad_save
+cad_undo
+cad_redo
+cad_zoom
+cad_get_selection
+cad_list_layers
+cad_list_blocks
+cad_list_entities
+cad_get_entity
+cad_measure
+cad_count_blocks
+cad_find_duplicates
+cad_draw_line
+cad_draw_polyline
+cad_draw_polyline3d
+cad_draw_rectangle
+cad_draw_circle
+cad_draw_arc
+cad_draw_ellipse
+cad_draw_spline
+cad_draw_point
+cad_draw_text
+cad_draw_mtext
+cad_draw_hatch
+cad_insert_block
+cad_create_block
+cad_dim_linear
+cad_dim_aligned
+cad_dim_radius
+cad_dim_diameter
+cad_dim_angular
+cad_draw_leader
+cad_move
+cad_copy
+cad_rotate
+cad_scale
+cad_mirror
+cad_offset
+cad_array_rect
+cad_array_polar
+cad_fillet
+cad_chamfer
+cad_explode
+cad_join
+cad_set_props
+cad_delete
+cad_manage_layer
+cad_pick_points
+cad_pick_objects
+cad_run_command
+cad_run_lisp
+cadai_check_lisp
+cadai_boq_scan
+cadai_boq_scan_raw
+cadai_calc_supports
+cadai_get_open_excel_boq
+cadai_compare_boq
+cadai_export_boq_xlsx
+cadai_export_raw_boq_xlsx
+cadai_highlight_missing
+cadai_clear_highlights
+cadai_draw_pipe3
+cadai_draw_t4
+cadai_draw_ong1
+cadai_draw_iso
+cadai_draw_conduit
