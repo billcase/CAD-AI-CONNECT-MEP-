@@ -1,0 +1,24 @@
+======================================================================
+  HUONG DAN SU DUNG NHANH SAU KHI CAI DAT
+======================================================================
+
+1. KHOI DONG LAI PHAN MEM:
+   - Dong va mo lai AutoCAD / ZWCAD (de nap tu dong cadai_startup.lsp).
+   - Claude Desktop: thoat han (ca icon khay he thong) roi mo lai.
+   - Antigravity   : mo Manage MCP Servers -> bam Refresh (hoac mo lai).
+   - Gemini CLI    : mo phien moi de nhan MCP Server.
+
+2. LENH TEST NHANH TRONG AUTOCAD / ZWCAD:
+   - CADAI_BOQ_EXPORT : Quet toan bo 5 he MEP va xuat %TEMP%\cadai_boq.json
+   - CADAI_CLEAR_HL   : Xoa vong tron canh bao thieu XDATA (CADAI_AUDIT_HL)
+
+3. CAU LENH MAU DE SAI AI LAM VIEC:
+   - "Kiem tra trang thai nap LISP tren AutoCAD."
+   - "Boc khoi luong toan bo ban ve dang mo voi cao do day san +4200mm,
+      khoanh tron doi tuong thieu XDATA va xuat Excel BOQ ra Desktop."
+   - "Tinh gia do, ty ren va thanh V cho he mang dien W500 tren ZWCAD."
+   - "Ve tuyen ong thep 3 net DN100 cao do +3400mm qua cac toa do..."
+
+4. TUY CHINH DINH MUC GIA DO:
+   - Mo file C:\CAD_AI_CONNECT\mep_norms.json bang Notepad de chinh
+     buoc gia do, co ty ren, thep V/U va ty le hao hut theo tung du an.
