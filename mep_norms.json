@@ -1,0 +1,211 @@
+{
+  "meta": {
+    "version": "1.2",
+    "description": "Định mức tính giá đỡ, ty ren, thanh V/U, kép ren van và hao hụt thi công MEP cho Cad AI Connect",
+    "note": "Kỹ sư có thể chỉnh sửa trực tiếp các thông số dưới đây theo tiêu chuẩn từng dự án."
+  },
+  "defaults": {
+    "ceiling_slab_z_mm": 4200,
+    "rod_extra_allowance_mm": 250,
+    "min_rod_length_mm": 500,
+    "pipe_wastage_pct": 5.0,
+    "tray_wastage_pct": 3.0,
+    "conduit_wastage_pct": 5.0,
+    "riser_clamp_spacing_m": 2.0,
+    "fitting_extra_support_factor": 1.0,
+    "threaded_valve_max_dn": 50,
+    "nipples_per_threaded_valve": 2,
+    "boq_compare_tolerance_pct": 2.0
+  },
+  "pipe_supports": {
+    "STEEL": [
+      {
+        "max_dn": 32,
+        "spacing_m": 2.0,
+        "rod_size": "M8",
+        "hanger_type": "Cùm treo quả bí",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M8"
+      },
+      {
+        "max_dn": 50,
+        "spacing_m": 2.5,
+        "rod_size": "M10",
+        "hanger_type": "Cùm treo quả bí",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M10"
+      },
+      {
+        "max_dn": 80,
+        "spacing_m": 3.0,
+        "rod_size": "M10",
+        "hanger_type": "Cùm treo quả bí / U-bolt",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M10"
+      },
+      {
+        "max_dn": 150,
+        "spacing_m": 3.0,
+        "rod_size": "M12",
+        "hanger_type": "Giá đỡ thanh U/V + U-bolt",
+        "rods_per_set": 2,
+        "anchor": "Nở đạn M12",
+        "steel_bar": "V40x40x4",
+        "bar_extra_mm": 150
+      },
+      {
+        "max_dn": 600,
+        "spacing_m": 3.0,
+        "rod_size": "M16",
+        "hanger_type": "Giá đỡ thanh U/V + U-bolt",
+        "rods_per_set": 2,
+        "anchor": "Nở đạn M16",
+        "steel_bar": "V50x50x5",
+        "bar_extra_mm": 200
+      }
+    ],
+    "PVC": [
+      {
+        "max_dn": 48,
+        "spacing_m": 1.0,
+        "rod_size": "M8",
+        "hanger_type": "Cùm treo ống nhựa",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M8"
+      },
+      {
+        "max_dn": 90,
+        "spacing_m": 1.2,
+        "rod_size": "M8",
+        "hanger_type": "Cùm treo ống nhựa",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M8"
+      },
+      {
+        "max_dn": 160,
+        "spacing_m": 1.5,
+        "rod_size": "M10",
+        "hanger_type": "Cùm treo ống nhựa",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M10"
+      },
+      {
+        "max_dn": 500,
+        "spacing_m": 2.0,
+        "rod_size": "M12",
+        "hanger_type": "Giá đỡ thanh V + Cùm Omega",
+        "rods_per_set": 2,
+        "anchor": "Nở đạn M12",
+        "steel_bar": "V40x40x4",
+        "bar_extra_mm": 150
+      }
+    ],
+    "PPR": [
+      {
+        "max_dn": 32,
+        "spacing_m": 1.0,
+        "rod_size": "M8",
+        "hanger_type": "Cùm treo ống PPR",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M8"
+      },
+      {
+        "max_dn": 63,
+        "spacing_m": 1.2,
+        "rod_size": "M8",
+        "hanger_type": "Cùm treo ống PPR",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M8"
+      },
+      {
+        "max_dn": 110,
+        "spacing_m": 1.5,
+        "rod_size": "M10",
+        "hanger_type": "Cùm treo ống PPR",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M10"
+      },
+      {
+        "max_dn": 250,
+        "spacing_m": 2.0,
+        "rod_size": "M12",
+        "hanger_type": "Giá đỡ thanh V + Cùm Omega",
+        "rods_per_set": 2,
+        "anchor": "Nở đạn M12",
+        "steel_bar": "V40x40x4",
+        "bar_extra_mm": 150
+      }
+    ],
+    "HDPE": [
+      {
+        "max_dn": 63,
+        "spacing_m": 1.2,
+        "rod_size": "M8",
+        "hanger_type": "Cùm treo ống HDPE",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M8"
+      },
+      {
+        "max_dn": 160,
+        "spacing_m": 1.5,
+        "rod_size": "M10",
+        "hanger_type": "Cùm treo ống HDPE",
+        "rods_per_set": 1,
+        "anchor": "Nở đạn M10"
+      },
+      {
+        "max_dn": 1000,
+        "spacing_m": 2.0,
+        "rod_size": "M12",
+        "hanger_type": "Giá đỡ thanh V + U-bolt",
+        "rods_per_set": 2,
+        "anchor": "Nở đạn M12",
+        "steel_bar": "V50x50x5",
+        "bar_extra_mm": 180
+      }
+    ]
+  },
+  "tray_supports": [
+    {
+      "max_w_mm": 200,
+      "spacing_m": 1.5,
+      "rod_size": "M8",
+      "steel_bar": "V40x40x4",
+      "bar_extra_mm": 100,
+      "rods_per_set": 2,
+      "anchor": "Nở đạn M8"
+    },
+    {
+      "max_w_mm": 400,
+      "spacing_m": 1.5,
+      "rod_size": "M10",
+      "steel_bar": "V40x40x4",
+      "bar_extra_mm": 100,
+      "rods_per_set": 2,
+      "anchor": "Nở đạn M10"
+    },
+    {
+      "max_w_mm": 600,
+      "spacing_m": 1.5,
+      "rod_size": "M10",
+      "steel_bar": "V50x50x5",
+      "bar_extra_mm": 120,
+      "rods_per_set": 2,
+      "anchor": "Nở đạn M10"
+    },
+    {
+      "max_w_mm": 1200,
+      "spacing_m": 1.2,
+      "rod_size": "M12",
+      "steel_bar": "U50x25x5",
+      "bar_extra_mm": 150,
+      "rods_per_set": 2,
+      "anchor": "Nở đạn M12"
+    }
+  ],
+  "conduit_supports": {
+    "spacing_m": 1.0,
+    "clamp_type": "Kẹp Omega / Kẹp ống PVC",
+    "screw_per_clamp": 2
+  }
+}
