@@ -20,6 +20,7 @@ Ho tro dong bo 5 he Co Dien (MEP): (Nếu dùng chung với HVAC15 hoạc HVAC23
   - Ong dien Conduit & Hop chia: EE / CHB / TKDIEN          [BILL_CONDUIT]
 
 Hỗ trợ kết nối 71 tools:
+
 cad_info
 cad_list_drawings
 cad_use_drawing
