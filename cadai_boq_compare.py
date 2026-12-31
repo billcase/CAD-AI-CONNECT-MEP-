@@ -103,13 +103,53 @@ def _normalize_size_token(text: str) -> str:
 
 
 def _classify_item_category(desc: str) -> str:
-    """Phân loại hạng mục MEP từ chuỗi mô tả tiếng Việt / tiếng Anh."""
+    """Phân loại hạng mục MEP chi tiết (gồm đầy đủ 15+ loại van & khớp nối) từ mô tả tiếng Việt / tiếng Anh."""
     u = _norm_header(desc)
     if not u:
         return "OTHER"
     if any(k in u for k in ("KEP REN", "NIPPLE", "MANG SONG", "SOCKET")):
         return "NIPPLE"
-    if any(k in u for k in ("VAN BI", "VAN CONG", "VAN BUOM", "VAN XA", "VAN KHOA", "VAN ", "VALVE", "BALL VALVE", "GATE VALVE")):
+    if any(k in u for k in ("SUCTION DIFFUSER", "KHOP LOC HUT", "LOC HUT")):
+        return "SUCTION_DIFFUSER"
+    if any(k in u for k in ("WATER HAMMER", "BUA NUOC", "CHONG BUA NUOC", "GIAM CHAN BUA NUOC")):
+        return "WATER_HAMMER"
+    if any(k in u for k in ("EXPANSION JOINT", "KHOP GIAN NO", "GIAN NO")):
+        return "EXPANSION_JOINT"
+    if any(k in u for k in ("FLEXIBLE", "FLEX JOINT", "KHOP NOI MEM", "KHOP CHONG RUNG", "CHONG RUNG")):
+        if "RUBBER" in u or "CAO SU" in u: return "FLEX_JOINT_RUBBER"
+        if "METAL" in u or "KIM LOAI" in u or "INOX" in u: return "FLEX_JOINT_METAL"
+        if "VIBRATION" in u or "CHONG RUNG" in u: return "FLEX_JOINT_VIBRATION"
+        if "F.J.B" in u or "FJB" in u: return "FLEX_JOINT_FJB"
+        return "FLEX_JOINT"
+    if any(k in u for k in ("Y STRAINER", "Y-STRAINER", "Y LOC", "LOC Y", "STRAINER")):
+        if any(k in u for k in ("SCREW", "REN", "THREAD")): return "Y_STRAINER_SCREW"
+        if any(k in u for k in ("FLANGE", "BICH")): return "Y_STRAINER_FLANGE"
+        return "Y_STRAINER"
+    if any(k in u for k in ("PRESSURE REDUCING", "VAN GIAM AP", "PRV")):
+        return "VALVE_PRV"
+    if any(k in u for k in ("RELIEF VALVE", "VAN XA AP", "VAN AN TOAN", "SAFETY VALVE")):
+        return "VALVE_RELIEF"
+    if any(k in u for k in ("SOLENOID", "VAN DIEN TU")):
+        return "VALVE_SOLENOID"
+    if any(k in u for k in ("2 WAY", "2-WAY", "TWO WAY", "VAN 2 NGA", "VAN DIEU KHIEN 2 NGA")):
+        return "VALVE_2WAY"
+    if any(k in u for k in ("FLOW VALVE", "FLOW CONTROL", "VAN LUU LUONG", "VAN CAN BANG")):
+        return "VALVE_FLOW"
+    if any(k in u for k in ("BUTTERFLY", "VAN BUOM")):
+        if "GEAR" in u or "TAY QUAY" in u: return "VALVE_BUTTERFLY_GEAR"
+        if "LEVER" in u or "TAY GAT" in u: return "VALVE_BUTTERFLY_LEVER"
+        return "VALVE_BUTTERFLY"
+    if any(k in u for k in ("CHECK VALVE", "VAN 1 CHIEU", "VAN MOT CHIEU")):
+        if any(k in u for k in ("SCREW", "REN", "THREAD")): return "VALVE_CHECK_SCREW"
+        if any(k in u for k in ("FLANGE", "BICH")): return "VALVE_CHECK_FLANGE"
+        return "VALVE_CHECK"
+    if any(k in u for k in ("GLOBE VALVE", "VAN CAU", "VAN HOI")):
+        return "VALVE_GLOBE"
+    if any(k in u for k in ("GATE VALVE", "VAN CONG", "VAN CUA")):
+        return "VALVE_GATE"
+    if any(k in u for k in ("BALL VALVE", "VAN BI")):
+        return "VALVE_BALL"
+    if any(k in u for k in ("VAN XA", "VAN KHOA", "VAN ", "VALVE")):
         return "VALVE"
     if any(k in u for k in ("MAT BICH", "BICH ", "FLANGE", "FLG")):
         return "FLANGE"
@@ -365,6 +405,31 @@ CAT_LABELS_VI: Dict[str, str] = {
     "CROSS": "Chữ thập",
     "REDUCER": "Côn thu",
     "VALVE": "Van",
+    "VALVE_BALL": "Van bi (Ball Valve)",
+    "VALVE_GATE": "Van cổng (Gate Valve)",
+    "VALVE_GLOBE": "Van cầu (Globe Valve)",
+    "VALVE_BUTTERFLY": "Van bướm (Butterfly Valve)",
+    "VALVE_BUTTERFLY_GEAR": "Van bướm tay quay (Gear)",
+    "VALVE_BUTTERFLY_LEVER": "Van bướm tay gạt (Lever)",
+    "VALVE_CHECK": "Van 1 chiều (Check Valve)",
+    "VALVE_CHECK_SCREW": "Van 1 chiều nối ren",
+    "VALVE_CHECK_FLANGE": "Van 1 chiều mặt bích",
+    "VALVE_SOLENOID": "Van điện từ (Solenoid)",
+    "VALVE_2WAY": "Van điều khiển 2 ngả (2-Way)",
+    "VALVE_RELIEF": "Van xả áp (Relief Valve)",
+    "VALVE_PRV": "Van giảm áp (PRV)",
+    "VALVE_FLOW": "Van lưu lượng (Flow Valve)",
+    "Y_STRAINER": "Y lọc (Y-Strainer)",
+    "Y_STRAINER_SCREW": "Y lọc nối ren",
+    "Y_STRAINER_FLANGE": "Y lọc mặt bích",
+    "FLEX_JOINT": "Khớp nối mềm (Flexible)",
+    "FLEX_JOINT_RUBBER": "Khớp nối mềm cao su",
+    "FLEX_JOINT_METAL": "Khớp nối mềm kim loại",
+    "FLEX_JOINT_VIBRATION": "Khớp chống rung (Vibration)",
+    "FLEX_JOINT_FJB": "Khớp nối mềm F.J.B",
+    "EXPANSION_JOINT": "Khớp giãn nở (Expansion)",
+    "SUCTION_DIFFUSER": "Khớp lọc hút (Suction Diffuser)",
+    "WATER_HAMMER": "Chống búa nước (Water Hammer)",
     "NIPPLE": "Kép ren (Nipple)",
     "FLANGE": "Mặt bích",
     "CAP": "Nắp bịt / Nút bịt",
@@ -436,8 +501,15 @@ def compare_boq_datasets(
 
     cat_order = [
         "PIPE", "TRAY", "CONDUIT", "TEE", "Y45", "CROSS", "ELBOW90", "ELBOW45",
-        "ELBOWUP", "ELBOWDOWN", "REDUCER", "VALVE", "NIPPLE", "FLANGE", "CAP", "BOX",
-        "SUPPORT", "ROD", "ANCHOR", "OTHER",
+        "ELBOWUP", "ELBOWDOWN", "REDUCER",
+        "VALVE_BALL", "VALVE_GATE", "VALVE_GLOBE",
+        "VALVE_BUTTERFLY_GEAR", "VALVE_BUTTERFLY_LEVER", "VALVE_BUTTERFLY",
+        "VALVE_CHECK_SCREW", "VALVE_CHECK_FLANGE", "VALVE_CHECK",
+        "VALVE_SOLENOID", "VALVE_2WAY", "VALVE_RELIEF", "VALVE_PRV", "VALVE_FLOW", "VALVE",
+        "Y_STRAINER_SCREW", "Y_STRAINER_FLANGE", "Y_STRAINER",
+        "FLEX_JOINT_RUBBER", "FLEX_JOINT_METAL", "FLEX_JOINT_VIBRATION", "FLEX_JOINT_FJB", "FLEX_JOINT",
+        "EXPANSION_JOINT", "SUCTION_DIFFUSER", "WATER_HAMMER",
+        "NIPPLE", "FLANGE", "CAP", "BOX", "SUPPORT", "ROD", "ANCHOR", "OTHER",
     ]
     def _sort_key(k: Tuple[str, str]):
         c_idx = cat_order.index(k[0]) if k[0] in cat_order else 99
@@ -447,13 +519,29 @@ def compare_boq_datasets(
     for c_key in sorted(cad_map.keys(), key=_sort_key):
         c_val = cad_map[c_key]
         r_key = c_key if c_key in ref_map else None
+        def _cat_family(cat_code: str) -> str:
+            if cat_code.startswith("VALVE_BUTTERFLY"): return "VALVE_BUTTERFLY"
+            if cat_code.startswith("VALVE_CHECK"): return "VALVE_CHECK"
+            if cat_code.startswith("Y_STRAINER"): return "Y_STRAINER"
+            if cat_code.startswith("FLEX_JOINT"): return "FLEX_JOINT"
+            if cat_code.startswith("VALVE"): return "VALVE"
+            return cat_code
+
         if r_key is None:
-            # Tìm mềm theo cùng cat và cùng bộ số kích thước (VD: DN65 vs D65)
             sig = _num_sig(c_key[1])
             for cand in ref_map:
                 if cand not in matched_ref_keys and cand[0] == c_key[0] and _num_sig(cand[1]) == sig:
                     r_key = cand
                     break
+        if r_key is None:
+            sig = _num_sig(c_key[1])
+            fam_c = _cat_family(c_key[0])
+            for cand in ref_map:
+                if cand not in matched_ref_keys and _num_sig(cand[1]) == sig:
+                    fam_r = _cat_family(cand[0])
+                    if fam_c == fam_r or (cand[0] == "VALVE" and c_key[0].startswith("VALVE")) or (c_key[0] == "VALVE" and cand[0].startswith("VALVE")):
+                        r_key = cand
+                        break
 
         if r_key is not None:
             matched_ref_keys.add(r_key)

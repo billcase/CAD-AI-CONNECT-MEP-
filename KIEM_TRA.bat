@@ -14,7 +14,7 @@ if exist "%D%" (
 
 echo.
 echo === 2. Python va thu vien ===
-"%PY%" -c "import sys, mcp, win32com.client, openpyxl; sys.path.insert(0, r'C:\CAD_AI_CONNECT'); import cadai_cad_ops, cadai_mep_engine, cadai_boq_compare; print(sys.executable, 'OK (71 MCP tools ready)')"
+"%PY%" -c "import sys, mcp, win32com.client, openpyxl; sys.path.insert(0, r'C:\CAD_AI_CONNECT'); import cadai_cad_ops, cadai_mep_engine, cadai_boq_compare; assert hasattr(cadai_mep_engine, 'build_hybrid_boq') and hasattr(cadai_mep_engine, 'detect_1line_valves_and_accessories'); print(sys.executable, 'OK v8 (72 MCP tools + Auto Hybrid BOQ + 13 van 1-net + 15 van 2-3 net ready)')"
 
 echo.
 echo === 3. Ket noi COM toi AutoCAD / ZWCAD (mo san 1 file dwg) ===
@@ -39,6 +39,10 @@ if exist "%USERPROFILE%\.gemini\settings.json" (
 echo.
 echo === 7. File cau hinh Antigravity ===
 "%PY%" -c "import json, os; h=os.environ['USERPROFILE']; paths=[('Chuan (.gemini/config)', os.path.join(h,'.gemini','config','mcp_config.json')), ('Ban cu (.gemini/antigravity)', os.path.join(h,'.gemini','antigravity','mcp_config.json'))]; hits=[(l,p) for l,p in paths if os.path.exists(p)]; print('Chua co file mcp_config.json nao cho Antigravity.') if not hits else [print(f'[{l}]\n  File: {p}\n  mcpServers:', ', '.join(json.load(open(p,encoding='utf-8-sig')).get('mcpServers',{}).keys())) for l,p in hits]"
+
+echo.
+echo === 8. Custom Agents cho Antigravity (4 file cadai-*.md) ===
+"%PY%" -c "import os; d=r'C:\CAD_AI_CONNECT'; h=os.environ['USERPROFILE']; req=['cadai-orchestrator.md','cadai-boq-qs.md','cadai-mep-drafter.md','cadai-qa-auditor.md']; paths=[('Nguon (agents)', os.path.join(d,'agents')), ('Workspace (.agents)', os.path.join(d,'.agents')), ('Toan cuc (.gemini/agents)', os.path.join(h,'.gemini','agents'))]; [print(f'[{lbl}] {p}: {sum(os.path.exists(os.path.join(p,f)) for f in req)}/4 file' + (' | Thieu: ' + ', '.join(f for f in req if not os.path.exists(os.path.join(p,f))) if any(not os.path.exists(os.path.join(p,f)) for f in req) else ' OK')) for lbl,p in paths]"
 
 echo.
 pause

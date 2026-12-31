@@ -261,8 +261,7 @@ def parse_pipe_label(text: str) -> Dict[str, Any]:
     # 3. Kích thước ống (hỗ trợ DN100, 65A, 65A_A1X, Ø60, D110, d48-DR)
     m_dn = re.search(r"\bDN\s*[-:]?\s*(\d{2,4})\b", u)
     m_a = re.search(r"(?<![A-Z0-9])(\d{2,3})\s*A\b", u)
-    m_phi = re.search(r"(?:%%C|[ØΦФø])\s*(\d{2,4}(?:\.\d+)?)", s.upper())
-    m_in = re.search(r'(?<![\d./])(\d[ -]\d/\d|\d/\d|\d{1,2})\s*(?:"|”|INCH\b)', s.upper())
+    m_phi = re.search(r"(?:%%C|[ØΦФø])\s*(\d{2,4})\b", u)
     m_d = re.search(r"(?<![A-Z0-9])D\s*[-:]?\s*(\d{2,4})(?![A-Z0-9])", u)
     if m_dn:
         info["size"] = f"DN{int(m_dn.group(1))}"
@@ -273,29 +272,16 @@ def parse_pipe_label(text: str) -> Dict[str, Any]:
         if not info["material"]:
             info["material"] = "STEEL"
     elif m_phi:
-        raw_v = float(m_phi.group(1))
-        val = int(round(raw_v))
-        if info["material"] in ("PVC", "PPR", "HDPE"):
-            info["size"] = f"D{val}"
-        else:  # Ø114.3 / Ø60.5 là đường kính ngoài ống thép -> quy về DN
-            dn = next((d for od, d in STEEL_OD_TO_DN if abs(raw_v - od) <= 0.5), val)
-            info["size"] = f"DN{dn}"
+        val = int(m_phi.group(1))
+        info["size"] = f"D{val}" if info["material"] in ("PVC", "PPR", "HDPE") else f"DN{val}"
     elif m_d:
         val = int(m_d.group(1))
         if 15 <= val <= 1000:
             info["size"] = f"D{val}"
 
-    if not info["size"] and m_in:
-        inch = {"1/2": 15, "3/4": 20, "1": 25, "1 1/4": 32, "1 1/2": 40, "2": 50, "2 1/2": 65,
-                "3": 80, "4": 100, "5": 125, "6": 150, "8": 200, "10": 250, "12": 300}
-        dn = inch.get(m_in.group(1).replace("-", " "))
-        if dn:
-            info["size"] = f"DN{dn}"
-            info["material"] = info["material"] or "STEEL"
-
     # 4. Cao độ ống (H=+3.2m, Z=3400, EL+3.500, BOP=FL+3200, BOP=FL+3400, COP=FFL+3500)
     m_z = re.search(
-        r"(?<![A-Z0-9])(?:BOP|COP|CL|EL|H|Z|FFL|FL(?=\s*[=:+])|CĐ|CAO ĐỘ)\s*[=:]?\s*(?:FFL|FL|SSL|SL)?\s*([+-]?\d+(?:\.\d+)?)\s*(MM|M)?\b",
+        r"\b(?:BOP|COP|CL|EL|H|Z)\s*[=:]?\s*(?:FFL|FL|SSL|SL)?\s*([+-]?\d+(?:\.\d+)?)\s*(MM|M)?\b",
         u,
     )
     if m_z:
@@ -313,96 +299,447 @@ def parse_pipe_label(text: str) -> Dict[str, Any]:
 
 def parse_legacy_block_name(bname: str) -> Optional[Tuple[str, str, str]]:
     """
-    Nhận diện các block phụ kiện/van/mặt bích/giá đỡ/thiết bị (có hoặc không có XDATA):
-      - Van: 'BA32E', 'BA15E', 'BG65P', 'ba15p', 'Stop Globe Valve-20(Side)', 'gate_valve_50A'
-      - Mặt bích: 'FLG_40A10K_SIDE_RF_BOLT', 'FLANGE_PVC_D110'
-      - Giá đỡ đã vẽ: 'support', 'support-chanel', 'HANGER_*'
-      - Thiết bị: 'DDC_B_1', 'AHU*', 'FCU*', 'PUMP*'
-      - Phụ kiện cũ: '(ELB-S)_15A', '(45elb)_15A', '(TEE-F)_15x15A', '(RED-F)_20x15A', '(cap)_25A'
+    Nhận diện đầy đủ block van, khớp nối & phụ kiện ống 2/3 nét (theo chuẩn 'fitting mẫu.dxf' & 'MẪU BOQ'):
+      - Van bi (Ball):                   ba15p/s/e, BA32E, BALL_VALVE...
+      - Van bướm tay quay (Gear +2 FLG): bg50p/s/e, BG65P
+      - Van bướm tay gạt (Lever +2 FLG): bl50p/s/e, BF65...
+      - Van cổng (Gate):                 GV_10K_20A_S, GV_10K_15A_P/E
+      - Van cầu (Globe):                 GLV_10K_15A_S/P/E, Stop Globe Valve-20(Side)
+      - Van 1 chiều nối ren (Screw):     chPT20p/s/e
+      - Van 1 chiều mặt bích (Flange):   ch50p/s/e
+      - Y lọc nối ren (Screw):           stp40p/s/e
+      - Y lọc mặt bích (Flange):         st50p/s/e
+      - Khớp nối mềm cao su (Rubber):    rp50
+      - Khớp nối mềm kim loại (Metal):   jp65
+      - Khớp chống rung (Vibration):     TPC65
+      - Khớp nối mềm F.J.B:              jb80
+      - Khớp giãn nở (Expansion):        ex100s
+      - Khớp lọc hút (Suction Diffuser): SD-50, SD-50p, SD-65
+      - Van 1 nét / đặc biệt:            SOLENOID, 2WAY, RELIEF, PRV, FLOW, WATER_HAMMER
+      - Mặt bích:                        FLG_40A10K_SIDE_RF_BOLT, FLANGE_*
+      - Giá đỡ / Thiết bị (tách riêng):  support*, DDC_*, AHU*, FCU*, PUMP*
     Trả về (material, category, size_str) hoặc None.
     """
     u = (bname or "").upper().strip()
     if not u or u.startswith("*"):
         return None
 
-    # Thiết bị & giá đỡ vẽ sẵn (tách riêng, không đếm vào phụ kiện ống)
     if re.search(r"^SUPPORT|SUPPORT[-_]|HANGER", u):
         return ("STEEL", "SUPPORT_DRAWN", bname)
     if re.search(r"^DDC[_-]|^AHU|^FCU|^PUMP|^CHILLER|^VAV|^FAN[_-]", u):
         return ("STEEL", "EQUIPMENT", bname)
 
     mat = "STEEL"
-    if "HDPE" in u:
-        mat = "HDPE"
-    elif "PPR" in u:
-        mat = "PPR"
-    elif "PVC" in u:
-        mat = "PVC"
+    if "HDPE" in u: mat = "HDPE"
+    elif "PPR" in u: mat = "PPR"
+    elif "PVC" in u: mat = "PVC"
 
-    full_u = u
-    u = re.sub(r"STEEL", "", u)  # "red_steel_65x40A" không được hiểu là TEE
+    compact_rules = [
+        (r"^BA(\d{2,4})[PSE]?$",                                "VALVE_BALL"),
+        (r"^BG(\d{2,4})[PSE]?$",                                "VALVE_BUTTERFLY_GEAR"),
+        (r"^BL(\d{2,4})[PSE]?$",                                "VALVE_BUTTERFLY_LEVER"),
+        (r"^BF(\d{2,4})[PSE]?$",                                "VALVE_BUTTERFLY"),
+        (r"^GLV[_-](?:\d+K[_-])?(\d{2,4})A?(?:[_-][PSE])?$",    "VALVE_GLOBE"),
+        (r"^GV[_-](?:\d+K[_-])?(\d{2,4})A?(?:[_-][PSE])?$",     "VALVE_GATE"),
+        (r"^CHPT(\d{2,4})[PSE]?$",                              "VALVE_CHECK_SCREW"),
+        (r"^CH(\d{2,4})[PSE]?$",                                "VALVE_CHECK_FLANGE"),
+        (r"^STP(\d{2,4})[PSE]?$",                               "Y_STRAINER_SCREW"),
+        (r"^ST(\d{2,4})[PSE]?$",                                "Y_STRAINER_FLANGE"),
+        (r"^RP(\d{2,4})[PSE]?$",                                "FLEX_JOINT_RUBBER"),
+        (r"^JP(\d{2,4})[PSE]?$",                                "FLEX_JOINT_METAL"),
+        (r"^TPC(\d{2,4})[PSE]?$",                               "FLEX_JOINT_VIBRATION"),
+        (r"^JB(\d{2,4})[PSE]?$",                                "FLEX_JOINT_FJB"),
+        (r"^EX(\d{2,4})[PSE]?$",                                "EXPANSION_JOINT"),
+        (r"^SD[-_]?(\d{2,4})[PSE]?$",                           "SUCTION_DIFFUSER"),
+    ]
+    pfx_default = "DN" if mat == "STEEL" else "D"
+    for pat, cat_code in compact_rules:
+        m = re.match(pat, u)
+        if m:
+            return (mat, cat_code, f"{pfx_default}{int(m.group(1))}")
+
     cat = None
-    if re.search(r"VALVE|VAL_|GATE|GLOBE|BALL|BUTTERFLY|^BA\d+[A-Z]?$|^BG\d+[A-Z]?$|^BF\d+[A-Z]?$", u):
-        cat = "VALVE"
-    elif re.search(r"FLANGE|^FLG[_-]|_FLG_", u):
-        cat = "FLANGE"
-    elif re.search(r"NIPPLE|KEP[-_]?REN", u):
-        cat = "NIPPLE"
-    elif re.search(r"45.*ELB|ELB.*45|CUT45", u):
-        cat = "ELBOW45"
-    elif re.search(r"ELB|ELBOW|CUT90", u):
-        cat = "ELBOW90"
-    elif re.search(r"Y45|_Y_", u):
-        cat = "Y45"
-    elif re.search(r"TEE", u):
-        cat = "TEE"
-    elif re.search(r"RED|CONTHU", u):
-        cat = "REDUCER"
-    elif re.search(r"CAP|PLUG|ENDCAP", u):
-        cat = "CAP"
+    if re.search(r"SUCTION[\s_-]*DIFFUSER", u): cat = "SUCTION_DIFFUSER"
+    elif re.search(r"WATER[\s_-]*HAMMER", u): cat = "WATER_HAMMER"
+    elif re.search(r"EXPANSION[\s_-]*JOINT", u): cat = "EXPANSION_JOINT"
+    elif re.search(r"FLEX(?:IBLE)?[\s_-]*(?:JOINT|VALVE)", u):
+        if "RUBBER" in u: cat = "FLEX_JOINT_RUBBER"
+        elif "METAL" in u: cat = "FLEX_JOINT_METAL"
+        elif "VIBRATION" in u: cat = "FLEX_JOINT_VIBRATION"
+        elif "FJB" in u or "F.J.B" in u: cat = "FLEX_JOINT_FJB"
+        else: cat = "FLEX_JOINT"
+    elif re.search(r"Y[\s_-]*STRAINER|STRAINER", u):
+        if re.search(r"SCREW|THREAD|REN", u): cat = "Y_STRAINER_SCREW"
+        elif re.search(r"FLG|FLANGE|BICH", u): cat = "Y_STRAINER_FLANGE"
+        else: cat = "Y_STRAINER"
+    elif re.search(r"SOLENOID", u): cat = "VALVE_SOLENOID"
+    elif re.search(r"2[\s_-]*WAY|TWO[\s_-]*WAY", u): cat = "VALVE_2WAY"
+    elif re.search(r"PRESSURE[\s_-]*REDUC|PRV", u): cat = "VALVE_PRV"
+    elif re.search(r"RELIEF|SAFETY[\s_-]*VAL", u): cat = "VALVE_RELIEF"
+    elif re.search(r"FLOW[\s_-]*(?:VAL|CTRL|CONTROL)", u): cat = "VALVE_FLOW"
+    elif re.search(r"BUTTERFLY", u):
+        if "GEAR" in u: cat = "VALVE_BUTTERFLY_GEAR"
+        elif "LEVER" in u: cat = "VALVE_BUTTERFLY_LEVER"
+        else: cat = "VALVE_BUTTERFLY"
+    elif re.search(r"CHECK[\s_-]*VAL", u):
+        cat = "VALVE_CHECK_SCREW" if re.search(r"SCREW|THREAD|REN", u) else "VALVE_CHECK_FLANGE"
+    elif re.search(r"GLOBE", u): cat = "VALVE_GLOBE"
+    elif re.search(r"GATE[\s_-]*VAL|^GV[_-]", u): cat = "VALVE_GATE"
+    elif re.search(r"BALL[\s_-]*VAL", u): cat = "VALVE_BALL"
+    elif re.search(r"VALVE|VAL_", u): cat = "VALVE"
+    elif re.search(r"FLANGE|^FLG[_-]|_FLG_", u): cat = "FLANGE"
+    elif re.search(r"NIPPLE|KEP[-_]?REN", u): cat = "NIPPLE"
+    elif re.search(r"45.*ELB|ELB.*45|CUT45", u): cat = "ELBOW45"
+    elif re.search(r"ELB|ELBOW|CUT90", u): cat = "ELBOW90"
+    elif re.search(r"Y45|_Y_", u): cat = "Y45"
+    elif re.search(r"TEE", u): cat = "TEE"
+    elif re.search(r"RED|CONTHU", u): cat = "REDUCER"
+    elif re.search(r"CAP|PLUG|ENDCAP", u): cat = "CAP"
     if not cat:
         return None
 
     m_pair = re.search(r"(\d{2,4})\s*[Xx]\s*(\d{2,4})", u)
     if m_pair:
         p1, p2 = int(m_pair.group(1)), int(m_pair.group(2))
-        pfx = "DN" if mat == "STEEL" else "D"
-        sz = f"{pfx}{p1}x{p2}" if p1 != p2 else f"{pfx}{p1}"
+        sz = f"{pfx_default}{p1}x{p2}" if p1 != p2 else f"{pfx_default}{p1}"
     else:
         cleaned = re.sub(r"(?:ELB|ELBOW|CUT|UP|DN|Y|TOPX|BOTTOMX)\s*(?:90|45)", "", u)
-        cleaned = re.sub(r"\d+K\b", "", cleaned)  # Bỏ 10K / 16K áp suất mặt bích
+        cleaned = re.sub(r"\b\d+K\b|\bPN\d+\b", "", cleaned)
+        cleaned = re.sub(r"\b2[\s_-]*WAY\b", "", cleaned)
         m_one = re.search(r"(\d{2,4})", cleaned)
-        if m_one:
-            pfx = "DN" if mat == "STEEL" else "D"
-            sz = f"{pfx}{int(m_one.group(1))}"
-        else:
-            sz = bname
+        sz = f"{pfx_default}{int(m_one.group(1))}" if m_one else bname
     return (mat, cat, sz)
 
 
-def is_threaded_valve(block_or_size: str, dn: int, max_threaded_dn: int = 50) -> bool:
-    """Xác định van nối ren nằm giữa ống (cần 2 kép ren / nipple)."""
-    u = str(block_or_size or "").upper()
-    if re.search(r"FLG|FLANGE|WAFER|LUG|^BG\d+P$|^BF\d+", u):
+def is_threaded_valve(cat: str, block_or_size: str, dn: int, max_threaded_dn: int = 50) -> bool:
+    """Xác định van / Y lọc nối ren nằm giữa ống (cần +2 kép ren / nipple)."""
+    c_u = str(cat or "").upper()
+    if c_u in ("VALVE_CHECK_SCREW", "Y_STRAINER_SCREW"):
+        return True
+    if c_u in (
+        "VALVE_BUTTERFLY_GEAR", "VALVE_BUTTERFLY_LEVER", "VALVE_BUTTERFLY",
+        "VALVE_CHECK_FLANGE", "Y_STRAINER_FLANGE",
+        "FLEX_JOINT_RUBBER", "FLEX_JOINT_METAL", "FLEX_JOINT_VIBRATION",
+        "FLEX_JOINT_FJB", "FLEX_JOINT", "EXPANSION_JOINT", "SUCTION_DIFFUSER", "WATER_HAMMER",
+    ):
         return False
-    if re.search(r"^BA\d+[EP]?$|THREAD|REN|SCREW", u):
+    u = str(block_or_size or "").upper()
+    if re.search(r"FLG|FLANGE|WAFER|LUG|^BG\d+|^BL\d+|^BF\d+|^CH\d+|^ST\d+|10K|16K|PN16", u):
+        return False
+    if c_u in ("VALVE_BALL", "VALVE") or re.search(r"^BA\d+[PSE]?$|THREAD|REN|SCREW", u):
         return dn <= max_threaded_dn
-    return dn <= max_threaded_dn
+    return False
 
 
-_NON_PIPE_LAYER = re.compile(
-    r"^DEFPOINTS$|^DIM|TEXT|GHI.?CHU|GHI.?CHÚ|KHUNG|FRAME|TITLE|TABLE|BẢNG|^BANG|AXIS|GRID|^TRUC|TRỤC|WALL|TUONG|TƯỜNG|HATCH|^ARCH?$|^A-"
-)
-_PIPE_LAYER = re.compile(r"PIPE|PIPING|ONG|ỐNG|PCCC|CHW|CWS|HWS|DRAIN|THOAT|THOÁT|CAP.?NUOC|SPRINKLER")
+def is_butterfly_valve(cat: str, block_or_size: str = "") -> bool:
+    """Xác định van bướm (Gear / Lever) cần tự động cộng +2 Mặt bích."""
+    c_u = str(cat or "").upper()
+    if c_u in ("VALVE_BUTTERFLY_GEAR", "VALVE_BUTTERFLY_LEVER", "VALVE_BUTTERFLY"):
+        return True
+    u = str(block_or_size or "").upper()
+    return bool(re.match(r"^(?:BG|BL|BF)\d+[PSE]?$", u))
 
 
-def _canon_pair(size: str) -> str:
-    """'DN32x100' -> 'DN100x32' (cỡ lớn đứng trước), 'DN50x50' -> 'DN50'."""
-    m = re.match(r"^(DN|D)(\d+)[xX](?:DN|D)?(\d+)$", str(size))
-    if not m:
-        return size
-    a, b = int(m.group(2)), int(m.group(3))
-    return f"{m.group(1)}{a}" if a == b else f"{m.group(1)}{max(a, b)}x{min(a, b)}"
+def detect_1line_valves_and_accessories(
+    segs: List[Dict[str, Any]],
+    arcs: List[Dict[str, Any]],
+    circles: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], set, set, set]:
+    """
+    Nhận diện hình học ĐẦY ĐỦ 13 loại ký hiệu Van & Phụ kiện 1 nét (không Block, bất biến tỷ lệ & góc xoay)
+    theo chuẩn 'VALVE: LINE/ DOT TYPE' trong 'fitting mẫu.dxf'.
+    """
+    used_segs: set = set()
+    used_arcs: set = set()
+    used_circs: set = set()
+    detected: List[Dict[str, Any]] = []
+
+    short_segs = [s for s in segs if 0.35 <= s["len"] <= 500.0]
+
+    def _consume_box(center: Tuple[float, float], radius: float, lay: str, max_len: float):
+        for s in short_segs:
+            if s["idx"] not in used_segs and s["lay"] == lay and s["len"] <= max_len:
+                if _pt_dist(s["mid"], center) <= radius:
+                    used_segs.add(s["idx"])
+
+    # 1. FLEXIBLE JOINT / VALVE (cụm đan lưới chéo >= 6 đoạn giao nhau vuông góc)
+    by_lay_segs: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for s in short_segs:
+        by_lay_segs[s["lay"]].append(s)
+
+    for lay, lsegs in by_lay_segs.items():
+        n_l = len(lsegs)
+        local_adj: Dict[int, List[int]] = defaultdict(list)
+        for i in range(n_l):
+            si = lsegs[i]
+            if si["idx"] in used_segs: continue
+            for j in range(i + 1, n_l):
+                sj = lsegs[j]
+                if sj["idx"] in used_segs: continue
+                if abs(si["mid"][0] - sj["mid"][0]) > max(si["len"], sj["len"]) * 1.5: continue
+                if abs(si["mid"][1] - sj["mid"][1]) > max(si["len"], sj["len"]) * 1.5: continue
+                ad = _ang_diff_180(si["ang180"], sj["ang180"])
+                if 70.0 <= ad <= 110.0:
+                    if _seg_intersect(si["p1"], si["p2"], sj["p1"], sj["p2"]) is not None:
+                        local_adj[si["idx"]].append(sj["idx"])
+                        local_adj[sj["idx"]].append(si["idx"])
+        visited = set()
+        seg_lookup = {s["idx"]: s for s in lsegs}
+        for sid in list(local_adj.keys()):
+            if sid in visited or sid in used_segs: continue
+            comp = []
+            q = deque([sid])
+            visited.add(sid)
+            while q:
+                u = q.popleft()
+                comp.append(seg_lookup[u])
+                for v in local_adj[u]:
+                    if v not in visited and v not in used_segs:
+                        visited.add(v); q.append(v)
+            if len(comp) >= 6:
+                xs = [p[0] for s in comp for p in (s["p1"], s["p2"])]
+                ys = [p[1] for s in comp for p in (s["p1"], s["p2"])]
+                w_box = max(xs) - min(xs)
+                h_box = max(ys) - min(ys)
+                max_s = max(s["len"] for s in comp)
+                if max(w_box, h_box) <= max_s * 2.4:
+                    cx, cy = 0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys))
+                    for s in comp: used_segs.add(s["idx"])
+                    _consume_box((cx, cy), max(w_box, h_box) * 0.9, lay, max_s * 1.5)
+                    detected.append({
+                        "cat": "FLEX_JOINT", "p": (cx, cy), "lay": lay,
+                        "source": "Ký hiệu 1 nét Khớp nối mềm (Flexible lưới chéo)",
+                    })
+
+    # 2. WATER HAMMER ARRESTOR (2 cung ARC ~180° đối nhau ở 2 đầu + thanh nối)
+    semi_arcs = [
+        (idx, a) for idx, a in enumerate(arcs)
+        if idx not in used_arcs and 155.0 <= a["sweep"] <= 205.0 and 0.2 <= a["r"] <= 250.0
+    ]
+    for i in range(len(semi_arcs)):
+        idx1, a1 = semi_arcs[i]
+        if idx1 in used_arcs: continue
+        for j in range(i + 1, len(semi_arcs)):
+            idx2, a2 = semi_arcs[j]
+            if idx2 in used_arcs or a1["lay"] != a2["lay"]: continue
+            if abs(a1["r"] - a2["r"]) > max(0.15, 0.2 * max(a1["r"], a2["r"])): continue
+            d_c = _pt_dist(a1["c"], a2["c"])
+            if 1.5 * a1["r"] <= d_c <= 5.5 * a1["r"]:
+                if 150.0 <= _ang_diff_360(a1["a1"], a2["a1"]) <= 210.0:
+                    cx = 0.5 * (a1["c"][0] + a2["c"][0])
+                    cy = 0.5 * (a1["c"][1] + a2["c"][1])
+                    near_s = [
+                        s for s in short_segs
+                        if s["idx"] not in used_segs and s["lay"] == a1["lay"]
+                        and s["len"] <= d_c * 1.4 and _pt_dist(s["mid"], (cx, cy)) <= d_c * 0.9
+                    ]
+                    if len(near_s) >= 2:
+                        used_arcs.add(idx1); used_arcs.add(idx2)
+                        for s in near_s: used_segs.add(s["idx"])
+                        detected.append({
+                            "cat": "WATER_HAMMER", "p": (cx, cy), "lay": a1["lay"],
+                            "source": "Ký hiệu 1 nét Chống búa nước (Water Hammer)",
+                        })
+                        break
+
+    # 3. 8 LOẠI VAN NHÂN BOWTIE (GATE, GLOBE, FLOW, RELIEF, SOLENOID, 2WAY, PRV, BALL)
+    for i in range(len(short_segs)):
+        si = short_segs[i]
+        if si["idx"] in used_segs or si["len"] < 1.2: continue
+        for j in range(i + 1, len(short_segs)):
+            sj = short_segs[j]
+            if sj["idx"] in used_segs or si["lay"] != sj["lay"] or sj["len"] < 1.2: continue
+            if abs(si["len"] - sj["len"]) > max(0.3, 0.22 * max(si["len"], sj["len"])): continue
+            ad = _ang_diff_180(si["ang180"], sj["ang180"])
+            if not (25.0 <= ad <= 85.0): continue
+            inter = _seg_intersect(si["p1"], si["p2"], sj["p1"], sj["p2"])
+            if not (inter and 0.35 <= inter[2] <= 0.65 and 0.35 <= inter[3] <= 0.65): continue
+
+            cx, cy = inter[0], inter[1]
+            c_pt = (cx, cy)
+            S = 0.5 * (si["len"] + sj["len"])
+            lay = si["lay"]
+
+            u_rad1, u_rad2 = math.radians(si["ang180"]), math.radians(sj["ang180"])
+            ux1, uy1, ux2, uy2 = math.cos(u_rad1), math.sin(u_rad1), math.cos(u_rad2), math.sin(u_rad2)
+            if ux1 * ux2 + uy1 * uy2 < 0:
+                ux2, uy2 = -ux2, -uy2
+            ux, uy = ux1 + ux2, uy1 + uy2
+            ul = math.hypot(ux, uy)
+            if ul < 1e-6: continue
+            ux, uy = ux / ul, uy / ul
+            vx, vy = -uy, ux
+
+            def _to_uv(pt: Tuple[float, float]) -> Tuple[float, float]:
+                dx, dy = pt[0] - cx, pt[1] - cy
+                return (dx * ux + dy * uy, dx * vx + dy * vy)
+
+            half_w = max(abs(_to_uv(p)[0]) for p in (si["p1"], si["p2"], sj["p1"], sj["p2"]))
+            half_h = max(abs(_to_uv(p)[1]) for p in (si["p1"], si["p2"], sj["p1"], sj["p2"]))
+
+            near_segs = [
+                s for s in short_segs
+                if s["idx"] not in used_segs and s["idx"] not in (si["idx"], sj["idx"])
+                and s["lay"] == lay and s["len"] <= S * 1.4
+                and _pt_dist(s["mid"], c_pt) <= S * 1.35
+            ]
+            end_bars, act_segs, center_vert_segs = [], [], []
+            for s in near_segs:
+                u1, v1 = _to_uv(s["p1"])
+                u2, v2 = _to_uv(s["p2"])
+                um, vm = 0.5 * (u1 + u2), 0.5 * (v1 + v2)
+                max_v = max(abs(v1), abs(v2))
+                if abs(um) >= half_w * 0.65 and abs(vm) <= half_h * 0.45 and abs(u1 - u2) <= S * 0.15:
+                    end_bars.append(s)
+                elif max_v > half_h * 1.12 and abs(um) <= half_w * 1.2:
+                    act_segs.append((s, u1, v1, u2, v2))
+                elif abs(um) <= half_w * 0.2 and abs(u1 - u2) <= S * 0.15 and s["len"] >= half_h * 1.4:
+                    center_vert_segs.append(s)
+
+            near_circs = [
+                (ci_idx, ci) for ci_idx, ci in enumerate(circles)
+                if ci_idx not in used_circs and ci["lay"] == lay
+                and ci["r"] <= S * 0.65 and _pt_dist(ci["c"], c_pt) <= S * 1.2
+            ]
+            near_arcs = [
+                (ai_idx, a) for ai_idx, a in enumerate(arcs)
+                if ai_idx not in used_arcs and a["lay"] == lay
+                and a["r"] <= S * 0.75 and _pt_dist(a["c"], c_pt) <= S * 1.2
+            ]
+
+            if not end_bars and not act_segs and not near_circs and not near_arcs and S > 120.0:
+                continue
+
+            v_cat = "VALVE_GATE"
+            v_src = "Ký hiệu 1 nét Van cổng (Gate Valve)"
+
+            center_circ = [c for c in near_circs if _pt_dist(c[1]["c"], c_pt) <= S * 0.30]
+            offset_circ = [c for c in near_circs if S * 0.30 < _pt_dist(c[1]["c"], c_pt) <= S * 1.2]
+            relief_arcs = [a for a in near_arcs if 65.0 <= a[1]["sweep"] <= 115.0]
+            dome_arcs = [a for a in near_arcs if 135.0 <= a[1]["sweep"] <= 225.0]
+
+            if center_circ:
+                v_cat, v_src = "VALVE_GLOBE", "Ký hiệu 1 nét Van cầu (Globe Valve)"
+                for ci_idx, _ in center_circ: used_circs.add(ci_idx)
+            elif offset_circ:
+                v_cat, v_src = "VALVE_FLOW", "Ký hiệu 1 nét Van lưu lượng (Flow Valve)"
+                for ci_idx, _ in offset_circ: used_circs.add(ci_idx)
+            elif len(relief_arcs) >= 2:
+                v_cat, v_src = "VALVE_RELIEF", "Ký hiệu 1 nét Van xả áp (Relief Valve)"
+                for ai_idx, _ in relief_arcs: used_arcs.add(ai_idx)
+            elif dome_arcs:
+                v_cat, v_src = "VALVE_SOLENOID", "Ký hiệu 1 nét Van điện từ (Solenoid Valve)"
+                for ai_idx, _ in dome_arcs: used_arcs.add(ai_idx)
+            elif act_segs:
+                slanted, horiz, vert = [], [], []
+                for s, u1, v1, u2, v2 in act_segs:
+                    du, dv = abs(u2 - u1), abs(v2 - v1)
+                    if du > S * 0.08 and dv > S * 0.08: slanted.append(s)
+                    elif du >= dv: horiz.append(s)
+                    else: vert.append(s)
+                if slanted:
+                    v_cat, v_src = "VALVE_PRV", "Ký hiệu 1 nét Van giảm áp (PRV)"
+                elif len(vert) >= 3 or (len(horiz) >= 2 and len(vert) >= 2):
+                    v_cat, v_src = "VALVE_2WAY", "Ký hiệu 1 nét Van 2 ngả (2-Way Valve)"
+                else:
+                    v_cat, v_src = "VALVE_BALL", "Ký hiệu 1 nét Van bi (Ball Valve)"
+
+            used_segs.add(si["idx"]); used_segs.add(sj["idx"])
+            for s in end_bars: used_segs.add(s["idx"])
+            for s, *_ in act_segs: used_segs.add(s["idx"])
+            for s in center_vert_segs: used_segs.add(s["idx"])
+            _consume_box(c_pt, S * 0.95, lay, S * 1.1)
+
+            detected.append({"cat": v_cat, "p": c_pt, "lay": lay, "source": v_src})
+            break
+
+    # 4. BUTTERFLY VALVE 1 NÉT (1 nét chéo đơn + CIRCLE nhỏ tại đúng trung điểm)
+    for ci_idx, ci in enumerate(circles):
+        if ci_idx in used_circs or ci["r"] > 80.0: continue
+        lay = ci["lay"]
+        best_diag = None
+        for s in short_segs:
+            if s["idx"] in used_segs or s["lay"] != lay: continue
+            if not (ci["r"] * 3.0 <= s["len"] <= max(250.0, ci["r"] * 35.0)): continue
+            if _pt_dist(s["mid"], ci["c"]) <= max(ci["r"] * 1.8, s["len"] * 0.2):
+                best_diag = s; break
+        if best_diag is None: continue
+        S = best_diag["len"]
+        near_s = [
+            s for s in short_segs
+            if s["idx"] not in used_segs and s["idx"] != best_diag["idx"]
+            and s["lay"] == lay and s["len"] <= S * 1.6
+            and _pt_dist(s["mid"], ci["c"]) <= S * 1.5
+        ]
+        if len(near_s) >= 4:
+            used_circs.add(ci_idx); used_segs.add(best_diag["idx"])
+            for s in near_s: used_segs.add(s["idx"])
+            detected.append({
+                "cat": "VALVE_BUTTERFLY", "p": ci["c"], "lay": lay,
+                "source": "Ký hiệu 1 nét Van bướm (Butterfly Valve)",
+            })
+
+    # 5. CHECK VALVE 1 NÉT & Y STRAINER 1 NÉT
+    rem_segs = [s for s in short_segs if s["idx"] not in used_segs and s["len"] >= 0.8]
+    for i in range(len(rem_segs)):
+        b1 = rem_segs[i]
+        if b1["idx"] in used_segs: continue
+        for j in range(i + 1, len(rem_segs)):
+            b2 = rem_segs[j]
+            if b2["idx"] in used_segs or b1["lay"] != b2["lay"]: continue
+            if _ang_diff_180(b1["ang180"], b2["ang180"]) > 5.0: continue
+            if abs(b1["len"] - b2["len"]) > max(0.2, 0.15 * max(b1["len"], b2["len"])): continue
+            H = 0.5 * (b1["len"] + b2["len"])
+            d_mids = _pt_dist(b1["mid"], b2["mid"])
+            if not (0.75 * H <= d_mids <= 2.2 * H): continue
+            ang_mids = _angle_deg(b1["mid"], b2["mid"]) % 180.0
+            if not (75.0 <= _ang_diff_180(ang_mids, b1["ang180"]) <= 105.0): continue
+
+            cx, cy = 0.5 * (b1["mid"][0] + b2["mid"][0]), 0.5 * (b1["mid"][1] + b2["mid"][1])
+            c_pt = (cx, cy)
+            lay = b1["lay"]
+
+            diag = None
+            for s in rem_segs:
+                if s["idx"] in used_segs or s["idx"] in (b1["idx"], b2["idx"]) or s["lay"] != lay: continue
+                if not (0.7 * H <= s["len"] <= 2.5 * d_mids): continue
+                if _pt_dist(s["mid"], c_pt) > max(H, d_mids) * 1.1: continue
+                ad = _ang_diff_180(s["ang180"], ang_mids)
+                if 20.0 <= ad <= 68.0:
+                    diag = s; break
+            if diag is None: continue
+
+            cap_seg = None
+            for s in short_segs:
+                if s["idx"] in used_segs or s["idx"] in (b1["idx"], b2["idx"], diag["idx"]) or s["lay"] != lay: continue
+                if not (0.2 * diag["len"] <= s["len"] <= 0.7 * diag["len"]): continue
+                if 75.0 <= _ang_diff_180(s["ang180"], diag["ang180"]) <= 105.0:
+                    if min(_pt_dist(s["mid"], diag["p1"]), _pt_dist(s["mid"], diag["p2"])) <= max(0.3, 0.35 * diag["len"]):
+                        cap_seg = s; break
+
+            if cap_seg is not None:
+                used_segs.update((b1["idx"], b2["idx"], diag["idx"], cap_seg["idx"]))
+                _consume_box(c_pt, max(H, d_mids) * 1.15, lay, max(H, d_mids) * 1.2)
+                detected.append({
+                    "cat": "Y_STRAINER", "p": c_pt, "lay": lay,
+                    "source": "Ký hiệu 1 nét Y lọc (Y-Strainer)",
+                })
+                break
+            else:
+                d_diag_b1 = min(_pt_to_seg_dist(diag["p1"], b1["p1"], b1["p2"])[0],
+                                _pt_to_seg_dist(diag["p2"], b1["p1"], b1["p2"])[0])
+                d_diag_b2 = min(_pt_to_seg_dist(diag["p1"], b2["p1"], b2["p2"])[0],
+                                _pt_to_seg_dist(diag["p2"], b2["p1"], b2["p2"])[0])
+                if d_diag_b1 <= d_mids * 0.25 and d_diag_b2 <= d_mids * 0.25:
+                    used_segs.update((b1["idx"], b2["idx"], diag["idx"]))
+                    _consume_box(c_pt, max(H, d_mids) * 1.1, lay, max(H, d_mids) * 1.2)
+                    detected.append({
+                        "cat": "VALVE_CHECK", "p": c_pt, "lay": lay,
+                        "source": "Ký hiệu 1 nét Van 1 chiều (Check Valve)",
+                    })
+                    break
+
+    return detected, used_segs, used_arcs, used_circs
 
 
 def analyze_raw_drawing(
@@ -429,7 +766,7 @@ def analyze_raw_drawing(
         p1 = (float(ln["x1"]) * sf, float(ln["y1"]) * sf)
         p2 = (float(ln["x2"]) * sf, float(ln["y2"]) * sf)
         length = _pt_dist(p1, p2)
-        if length < 1.0:
+        if length < 0.15:
             continue
         ang = _angle_deg(p1, p2)
         segs.append({
@@ -445,34 +782,6 @@ def analyze_raw_drawing(
             "ang": ang,
             "ang180": ang % 180.0,
         })
-
-    # 1B. Loại nét khung/bảng/kích thước. Luôn ghi cảnh báo, không bỏ âm thầm.
-    ml_layers = {m.get("lay", "0") for m in raw.get("mlines", [])}
-    pipe_layers = set(ml_layers)
-    for s_ in segs:
-        lay_ = s_["lay"]
-        info_ = parse_pipe_label(lay_)
-        if not _NON_PIPE_LAYER.search(lay_.upper()) and (info_["size"] or info_["label"] or _PIPE_LAYER.search(lay_.upper())):
-            pipe_layers.add(lay_)
-    skipped: Dict[Tuple[str, str], List[float]] = defaultdict(lambda: [0, 0.0])
-    kept_segs = []
-    for s_ in segs:
-        lay_ = s_["lay"]
-        reason = ""
-        if lay_ not in ml_layers and _NON_PIPE_LAYER.search(lay_.upper()):
-            reason = "layer khung/ghi chú/kiến trúc"
-        elif ml_layers and lay_ not in pipe_layers:
-            reason = "layer không phải layer ống"
-        elif lay_ in ml_layers and 35.0 <= s_["len"] < 500.0:
-            reason = "nét ngắn (ký hiệu) trên layer đã vẽ ống bằng MLINE"
-        if reason:
-            skipped[(lay_, reason)][0] += 1
-            skipped[(lay_, reason)][1] += s_["len"]
-            if not reason.startswith("nét ngắn"):
-                continue
-            s_["symbol_only"] = True
-        kept_segs.append(s_)
-    segs = kept_segs
 
     arcs = [
         {
@@ -509,34 +818,10 @@ def analyze_raw_drawing(
                 **parsed,
             })
 
-    # 2. Nhận diện ký hiệu VAN (bowtie = 2 đoạn ngắn chéo nhau cắt tại trung điểm) trước khi gom ống
-    used_seg_ids = set()
-    detected_valves: List[Dict[str, Any]] = []
-    short_segs = [s for s in segs if 8.0 <= s["len"] <= 400.0]
-    for i in range(len(short_segs)):
-        si = short_segs[i]
-        if si["idx"] in used_seg_ids:
-            continue
-        for j in range(i + 1, len(short_segs)):
-            sj = short_segs[j]
-            if sj["idx"] in used_seg_ids or si["lay"] != sj["lay"]:
-                continue
-            if abs(si["len"] - sj["len"]) > max(5.0, 0.25 * max(si["len"], sj["len"])):
-                continue
-            ad = _ang_diff_180(si["ang180"], sj["ang180"])
-            if 20.0 <= ad <= 85.0:
-                inter = _seg_intersect(si["p1"], si["p2"], sj["p1"], sj["p2"])
-                if inter and 0.35 <= inter[2] <= 0.65 and 0.35 <= inter[3] <= 0.65:
-                    used_seg_ids.add(si["idx"])
-                    used_seg_ids.add(sj["idx"])
-                    v_pt = (inter[0], inter[1])
-                    v_rad = si["len"] * 0.8
-                    for sk in short_segs:
-                        if sk["idx"] not in used_seg_ids and sk["lay"] == si["lay"]:
-                            if _pt_dist(sk["mid"], v_pt) <= v_rad and sk["len"] <= si["len"] * 1.1:
-                                used_seg_ids.add(sk["idx"])
-                    detected_valves.append({"p": v_pt, "lay": si["lay"]})
-                    break
+    # 2. Nhận diện ĐẦY ĐỦ 13 loại ký hiệu Van & Phụ kiện 1 nét (không Block) trước khi gom ống
+    detected_valves, used_seg_ids, used_arc_ids_v, used_circ_ids_v = detect_1line_valves_and_accessories(
+        segs, arcs, circles
+    )
 
     # 3. Gom cụm ống MLINE (không XDATA) + 3 nét & 2 nét song song (CHỐNG ĐẾM TRÙNG CHIỀU DÀI)
     pipe_runs: List[Dict[str, Any]] = []
@@ -581,7 +866,7 @@ def analyze_raw_drawing(
         perp = seg["mid"][0] * nx + seg["mid"][1] * ny
         return min(t1, t2), max(t1, t2), perp
 
-    cand_segs = [s for s in segs if s["idx"] not in used_seg_ids and s["len"] >= 35.0 and not s.get("symbol_only")]
+    cand_segs = [s for s in segs if s["idx"] not in used_seg_ids and s["len"] >= 35.0]
     cand_segs.sort(key=lambda s: -s["len"])
 
     if style_u in ("AUTO", "2LINE", "3LINE"):
@@ -704,15 +989,8 @@ def analyze_raw_drawing(
                     })
 
     # 4. Các đoạn còn lại -> ống 1 nét
-    multi_runs = [r for r in pipe_runs if r["measured_od"]]
     for s in cand_segs:
         if s["idx"] in used_seg_ids:
-            continue
-        par = [r for r in multi_runs if _ang_diff_180(s["ang180"], r["ang180"]) <= 2.0]
-        if par and all(
-            any(_pt_to_seg_dist(p, r["p1"], r["p2"])[0] <= r["measured_od"] * 1.0 for r in par)
-            for p in (s["p1"], s["mid"], s["p2"])
-        ):
             continue
         pipe_runs.append({
             "id": len(pipe_runs),
@@ -740,10 +1018,6 @@ def analyze_raw_drawing(
         max_dist = max(800.0, t["th"] * 6.0)
         for r in pipe_runs:
             d, tc, _ = _pt_to_seg_dist(t["p"], r["p1"], r["p2"])
-            # Nhãn thoát nước không được gán vào ống đo ra cỡ khác (VD 'd48-DR' cạnh ống CHW DN65)
-            if t["label"] in ("DR", "WP", "VP", "SW", "RW") and t["size"] and r["measured_od"]:
-                if extract_size_num(t["size"]) != extract_size_num(od_to_nominal_size(r["measured_od"], t["material"] or "PVC")):
-                    continue
             if d > max_dist:
                 continue
             ang_pen = 0.0 if _ang_diff_180(t["rot"], r["ang180"]) <= 15.0 else 150.0
@@ -798,9 +1072,6 @@ def analyze_raw_drawing(
         for v_id in adj[u_id]:
             rv = pipe_runs[v_id]
             changed = False
-            # Ống đã đo được bề rộng không nhận size/vật liệu lan từ nét không đo được
-            if rv["measured_od"] and not ru["measured_od"]:
-                continue
             if not rv["size"] and ru["size"]:
                 rv["size"] = ru["size"]
                 rv["size_source"] = f"Lan truyền từ tuyến nối ({ru['size']})"
@@ -843,53 +1114,32 @@ def analyze_raw_drawing(
                     "length_mm": round(r["len"], 1),
                 })
 
-    for r in pipe_runs:
-        if not r["measured_od"]:
-            continue
-        by_w = od_to_nominal_size(r["measured_od"], r["material"])
-        if not by_w or by_w.startswith("OD"):
-            continue
-        std = [o for o, _ in STEEL_OD_TO_DN] if map_pipe_material_key(r["material"]) == "STEEL" else PLASTIC_OD_SIZES[map_pipe_material_key(r["material"])]
-        if min(abs(r["measured_od"] - o) for o in std) > 1.0:
-            continue
-        if r["size"] != by_w and r["size_source"].startswith(("Nhãn Text", "Tên Layer")):
-            warnings.append({
-                "code": "RAW_SIZE_CONFLICT",
-                "handle": r["handles"][0] if r["handles"] else "",
-                "layer": r["lay"],
-                "detail": f"Nhãn ghi {r['size']} nhưng bề rộng {r['measured_od']}mm là {by_w} -> lấy theo bề rộng",
-                "length_mm": round(r["len"], 1),
-            })
-        r["size"] = by_w
-        r["size_source"] = f"Đo bề rộng {r['draw_mode']} (W={r['measured_od']}mm)"
-    for (lay_, reason), (cnt, total) in sorted(skipped.items()):
-        warnings.append({
-            "code": "RAW_LINES_SKIPPED",
-            "handle": "",
-            "layer": lay_,
-            "detail": f"Không tính {cnt} nét: {reason}",
-            "length_mm": round(total, 1),
-        })
-
-    z_by_size: Dict[str, set] = defaultdict(set)
-    for r in pipe_runs:
-        if r["z_mm"] > 0:
-            z_by_size[r["size"]].add(r["z_mm"])
-    inferred: Dict[Tuple[str, float], float] = defaultdict(float)
-    for r in pipe_runs:
-        zs = z_by_size.get(r["size"], set())
-        if r["z_mm"] == 0.0 and r["size"] != "CHUA_RO_SIZE" and r["measured_od"] and len(zs) == 1:
-            r["z_mm"] = next(iter(zs))
-            inferred[(r["size"], r["z_mm"])] += r["len"]
-    for (sz_, z_), total in sorted(inferred.items()):
-        warnings.append({
-            "code": "RAW_Z_INFERRED", "handle": "", "layer": "",
-            "detail": f"{sz_} không ghi cao độ, lấy Z={int(z_)}mm theo các đoạn cùng cỡ (cần kiểm tra)",
-            "length_mm": round(total, 1),
-        })
-
     # 8. Nhận diện PHỤ KIỆN KHÔNG BLOCK (theo 14 ký hiệu trong fitting mẫu.dxf)
     raw_fittings: Dict[Tuple[str, str, str, str, str], int] = defaultdict(int)
+
+    # Nạp tham chiếu không gian từ xd_refs (CHỈ để suy size/vật liệu cho van/phụ kiện không XDATA nằm trên ống có XDATA)
+    xd_ctx_runs: List[Dict[str, Any]] = []
+    for xr in raw.get("xd_refs", []):
+        if xr.get("typ") in ("LINE", "MLINE") and "x1" in xr and "x2" in xr:
+            xp1 = (float(xr["x1"]) * sf, float(xr["y1"]) * sf)
+            xp2 = (float(xr["x2"]) * sf, float(xr["y2"]) * sf)
+            lay_x = xr.get("lay", "0")
+            lay_inf = parse_pipe_label(lay_x)
+            mat_x = lay_inf["material"] or default_mat
+            sc_x = abs(float(xr.get("scale", 0.0))) * sf
+            sz_x = lay_inf["size"] or (od_to_nominal_size(sc_x, mat_x) if sc_x >= 15.0 else None)
+            if not sz_x:
+                # Khớp nhanh với text gần đoạn XDATA
+                for t in texts:
+                    if t["size"] and _pt_to_seg_dist(t["p"], xp1, xp2)[0] <= max(800.0, t["th"] * 6.0):
+                        sz_x = t["size"]
+                        if t["material"]:
+                            mat_x = t["material"]
+                        break
+            xd_ctx_runs.append({
+                "p1": xp1, "p2": xp2, "lay": lay_x,
+                "material": mat_x, "size": sz_x or "CHUA_RO_SIZE",
+            })
 
     def _nearest_run(pt: Tuple[float, float], lay: str = "", max_r: float = 350.0) -> Optional[Dict[str, Any]]:
         best = None
@@ -901,60 +1151,29 @@ def analyze_raw_drawing(
             if d < bd:
                 bd = d
                 best = r
+        if best is None and xd_ctx_runs:
+            for r in xd_ctx_runs:
+                if lay and r["lay"] != lay:
+                    continue
+                d, _, _ = _pt_to_seg_dist(pt, r["p1"], r["p2"])
+                if d < bd:
+                    bd = d
+                    best = r
         return best
 
     # 8A. Block thường không XDATA
-    block_nodes: List[Tuple[float, float]] = []
-    far_blocks: Dict[str, int] = defaultdict(int)
-    elbow_spots: List[List[Any]] = []  # [điểm, cỡ, đã ghép với tê]
     for blk in raw.get("blocks", []):
-        pb = parse_legacy_block_name(blk.get("name", ""))
-        if pb and pb[1] == "ELBOW90" and "x" in blk:
-            elbow_spots.append([(float(blk["x"]) * sf, float(blk["y"]) * sf), extract_size_num(pb[2]), False])
-    joint_blocks: List[Tuple[Tuple[float, float], int, int]] = []
-    for blk in raw.get("blocks", []):
-        name = blk.get("name", "")
-        parsed_b = parse_legacy_block_name(name)
-        if not parsed_b:
-            if name and not name.startswith("*"):
-                far_blocks[f"{name} (không nhận dạng được tên)"] += 1
-            continue
-        b_mat, b_cat, b_sz = parsed_b
-        lay_b = blk.get("lay", "0")
-        if b_cat not in ("EQUIPMENT", "SUPPORT_DRAWN") and "x" in blk and pipe_runs:
-            pt = (float(blk["x"]) * sf, float(blk["y"]) * sf)
-            if min(_pt_to_seg_dist(pt, r["p1"], r["p2"])[0] for r in pipe_runs) > 1500.0:
-                far_blocks[f"{name} (cách tuyến ống > 1,5m)"] += 1
-                continue
-            block_nodes.append(pt)
-        b_sz = _canon_pair(b_sz)
-        m_j = re.match(r"^(?:DN|D)(\d+)x(\d+)$", b_sz)
-        if m_j and b_cat in ("TEE", "REDUCER", "Y45") and "x" in blk:
-            joint_blocks.append(((float(blk["x"]) * sf, float(blk["y"]) * sf), int(m_j.group(1)), int(m_j.group(2))))
-        src = f"Block ({name})"
-        raw_fittings[(b_mat, b_cat, b_sz, lay_b, src)] += 1
-        if b_cat == "TEE" and re.search(r"TEE[-_ ]?(UP|DOWN)", name.upper()):
-            m_br = re.match(r"^(DN|D)(\d+)(?:x(\d+))?$", b_sz)
-            br_sz = f"{m_br.group(1)}{m_br.group(3) or m_br.group(2)}" if m_br else b_sz
-            # Cút đã vẽ chồng đúng vị trí tê thì không cộng thêm
-            if "x" in blk:
-                pt_t = (float(blk["x"]) * sf, float(blk["y"]) * sf)
-                drawn = next((e for e in elbow_spots if not e[2] and e[1] == extract_size_num(br_sz) and _pt_dist(e[0], pt_t) <= 50.0), None)
-                if drawn:
-                    drawn[2] = True
-                    continue
-            raw_fittings[(b_mat, "ELBOW90", br_sz, lay_b, f"Cút đi kèm Tê up/down ({name})")] += 1
-    for name, cnt in sorted(far_blocks.items()):
-        warnings.append({"code": "RAW_BLOCK_NOT_COUNTED", "handle": "", "layer": "", "detail": f"{cnt} block {name}", "length_mm": 0})
+        parsed_b = parse_legacy_block_name(blk.get("name", ""))
+        if parsed_b:
+            b_mat, b_cat, b_sz = parsed_b
+            raw_fittings[(b_mat, b_cat, b_sz, blk.get("lay", "0"), f"Block cũ ({blk.get('name')})")] += 1
 
-    # 8B. Van bi / Van khóa từ ký hiệu bowtie
+    # 8B. 13 loại Van & Phụ kiện 1 nét nhận diện từ hình học (không Block)
     for v in detected_valves:
-        if any(_pt_dist(v["p"], bp) <= 400.0 for bp in block_nodes):
-            continue
-        nr = _nearest_run(v["p"], v["lay"], max_r=300.0) or _nearest_run(v["p"], "", max_r=300.0)
+        nr = _nearest_run(v["p"], v["lay"], max_r=350.0) or _nearest_run(v["p"], "", max_r=350.0)
         v_mat = nr["material"] if nr else default_mat
         v_sz = nr["size"] if nr else "CHUA_RO_SIZE"
-        raw_fittings[(v_mat, "VALVE", v_sz, v["lay"], "Ký hiệu Van (bowtie)")] += 1
+        raw_fittings[(v_mat, v["cat"], v_sz, v["lay"], v["source"])] += 1
 
     # 8C. Phụ kiện chuyển cao độ từ ký hiệu CIRCLE & cụm ARC đồng tâm
     handled_nodes: List[Tuple[float, float]] = []
@@ -963,11 +1182,9 @@ def analyze_raw_drawing(
         handled_nodes.append(pt)
 
     def _is_node_handled(pt: Tuple[float, float], tol: float = 60.0) -> bool:
-        return any(_pt_dist(pt, hp) <= tol for hp in handled_nodes) or any(
-            _pt_dist(pt, bp) <= max(tol, 400.0) for bp in block_nodes
-        )
+        return any(_pt_dist(pt, hp) <= tol for hp in handled_nodes)
 
-    arc_used = set()
+    arc_used = set(used_arc_ids_v)
     for i, a1 in enumerate(arcs):
         if i in arc_used:
             continue
@@ -982,8 +1199,6 @@ def analyze_raw_drawing(
                 arc_used.add(j)
 
         c_pt = a1["c"]
-        if _is_node_handled(c_pt):
-            continue
         radii = sorted(set(round(g["r"], 1) for g in group))
         if len(radii) >= 2:
             w_arc = radii[-1] - radii[0]
@@ -1020,8 +1235,8 @@ def analyze_raw_drawing(
                 raw_fittings[(f_mat, "ELBOW90", f_sz, a1["lay"], "Ký hiệu Cút xuống cuối tuyến")] += 1
             _mark_node_handled(c_pt)
 
-    for ci in circles:
-        if ci["r"] > 350.0 or ci["r"] < 3.0:
+    for ci_idx, ci in enumerate(circles):
+        if ci_idx in used_circ_ids_v or ci["r"] > 350.0 or ci["r"] < 3.0:
             continue
         c_pt = ci["c"]
         if _is_node_handled(c_pt, tol=max(ci["r"] * 2.0, 30.0)):
@@ -1109,7 +1324,6 @@ def analyze_raw_drawing(
     # 8E. Tự tính ống đứng phát sinh do chênh cao độ (VD: DN100 ở BOP=FL+3400 nối xuống DN65 ở BOP=FL+3200 -> +200mm cộng vào ỐNG NHÁNH / CỠ NHỎ HƠN DN65)
     raw_risers_agg: Dict[Tuple[str, str, str], float] = defaultdict(float)
     riser_checked = set()
-    riser_cands: List[Tuple[Tuple[int, int], Dict[str, Any], float]] = []
     for i in range(len(pipe_runs)):
         ri = pipe_runs[i]
         if ri["z_mm"] <= 0:
@@ -1152,29 +1366,8 @@ def analyze_raw_drawing(
                 )
                 if pair_sig not in riser_checked:
                     riser_checked.add(pair_sig)
-                    n_i, n_j = extract_size_num(ri["size"]), extract_size_num(rj["size"])
-                    riser_cands.append(((max(n_i, n_j), min(n_i, n_j)), branch_run, abs(ri["z_mm"] - rj["z_mm"])))
-
-    if joint_blocks:
-        # Có tê/côn thu dạng block: chênh cao độ tính tại đúng mối nối, cộng vào cỡ nhỏ, mỗi cặp Z một lần
-        done_z = set()
-        for pt_j, big, small in joint_blocks:
-            near = {}
-            for n_ in (big, small):
-                cand = [(_pt_to_seg_dist(pt_j, r["p1"], r["p2"])[0], r) for r in pipe_runs if extract_size_num(r["size"]) == n_ and r["z_mm"] > 0]
-                if cand:
-                    d_, r_ = min(cand, key=lambda c: c[0])
-                    if d_ <= 800.0:
-                        near[n_] = r_
-            if len(near) == 2:
-                dh = abs(near[big]["z_mm"] - near[small]["z_mm"])
-                if dh >= 10.0 and (big, small, dh) not in done_z:
-                    done_z.add((big, small, dh))
-                    br = near[small]
-                    raw_risers_agg[(br["material"], br["size"], br["lay"])] += dh
-    else:
-        for _pair, br, dh in riser_cands:
-            raw_risers_agg[(br["material"], br["size"], br["lay"])] += dh
+                    dh = abs(ri["z_mm"] - rj["z_mm"])
+                    raw_risers_agg[(branch_run["material"], branch_run["size"], branch_run["lay"])] += dh
 
     # 9. Đóng gói kết quả tương thích cấu trúc BOQ chuẩn
     pipe_agg: Dict[Tuple[str, str, str, str, int, str, str], float] = defaultdict(float)
@@ -1232,6 +1425,169 @@ def analyze_raw_drawing(
         },
         "warnings": warnings,
     }
+
+
+# ==============================================================================
+# BÓC TÁCH TỰ ĐỘNG HỢP NHẤT (ƯU TIÊN XDATA -> MLINE/BLOCK/1-2-3 NÉT -> ĐỐI CHIẾU TRỰC TIẾP)
+# Mặc định CHỈ bóc ống, phụ kiện, van, kép ren, mặt bích, máng, conduit (KHÔNG tính giá đỡ).
+# ==============================================================================
+def build_hybrid_boq(
+    xdata_boq: Dict[str, Any],
+    raw_data: Dict[str, Any],
+    norms: Dict[str, Any],
+    pipe_style: str = "AUTO",
+    material_hint: str = "AUTO",
+    scale_factor: float = 1.0,
+) -> Dict[str, Any]:
+    """
+    Hợp nhất kết quả quét XDATA (Ưu tiên 1) + quét bản vẽ thô không XDATA (Ưu tiên 2: MLINE, Block van/PK,
+    1/2/3 nét) + Đối chiếu chéo với đo trực tiếp trên bản vẽ (Ưu tiên 3).
+    KHÔNG tính giá đỡ/support (chỉ tính khi người dùng yêu cầu riêng).
+    """
+    sf = float(scale_factor) if scale_factor and scale_factor > 0 else 1.0
+    raw_analyzed = analyze_raw_drawing(
+        raw_data, pipe_style=pipe_style, material_hint=material_hint, scale_factor=sf
+    )
+
+    # 1. Hợp nhất dữ liệu (XDATA giữ nguyên + bổ sung phần không XDATA từ raw_analyzed)
+    merged: Dict[str, Any] = {
+        "meta": {
+            **xdata_boq.get("meta", {}),
+            "mode": "HYBRID_AUTO",
+            "pipe_style": (pipe_style or "AUTO").upper(),
+            "material_hint": (material_hint or "AUTO").upper(),
+            "scale_factor": sf,
+            "supports_included": False,
+        },
+        "pipe3": xdata_boq.get("pipe3", {"pipes": [], "risers": [], "fittings": []}),
+        "t4_tray": xdata_boq.get("t4_tray", {"straights": [], "risers": [], "fittings": []}),
+        "ong1": xdata_boq.get("ong1", {"pipes": [], "risers": [], "fittings": []}),
+        "iso": xdata_boq.get("iso", {"pipes": [], "fittings": []}),
+        "conduit": xdata_boq.get("conduit", {"pipes": [], "boxes": []}),
+        "raw_pipes": raw_analyzed.get("raw_pipes", {"pipes": [], "risers": [], "fittings": []}),
+        "warnings": list(xdata_boq.get("warnings", [])) + list(raw_analyzed.get("warnings", [])),
+    }
+
+    # 2. Đối chiếu chéo: So sánh tổng XDATA với đo trực tiếp hình học trên xd_refs & phần bổ sung không XDATA
+    xd_pipe_m = (
+        sum(float(p["length_mm"]) for p in merged["pipe3"].get("pipes", []))
+        + sum(float(p["length_mm"]) for p in merged["ong1"].get("pipes", []))
+        + sum(float(p["length_mm"]) for p in merged["iso"].get("pipes", []))
+        + sum(float(p["length_mm"]) for p in merged["conduit"].get("pipes", []))
+    ) / 1000.0
+    xd_riser_m = (
+        sum(float(r["length_mm"]) for r in merged["pipe3"].get("risers", []))
+        + sum(float(r["length_mm"]) for r in merged["ong1"].get("risers", []))
+    ) / 1000.0
+    raw_pipe_m = sum(float(p["length_mm"]) for p in merged["raw_pipes"].get("pipes", [])) / 1000.0
+    raw_riser_m = sum(float(r["length_mm"]) for r in merged["raw_pipes"].get("risers", [])) / 1000.0
+
+    # Đo trực tiếp từ xd_refs (MLINE/LINE có XDATA) để đối chiếu độc lập với kết quả XDATA
+    direct_xd_pipe_m = 0.0
+    direct_xd_by_size: Dict[str, float] = defaultdict(float)
+    direct_xd_blocks = 0
+    for xr in raw_data.get("xd_refs", []):
+        typ = xr.get("typ", "")
+        if typ in ("MLINE", "LINE"):
+            l_m = float(xr.get("len", 0.0)) * sf / 1000.0
+            direct_xd_pipe_m += l_m
+            if typ == "MLINE" and float(xr.get("scale", 0.0)) > 0:
+                od = abs(float(xr["scale"])) * sf
+                lay_mat = parse_pipe_label(xr.get("lay", "")).get("material") or (
+                    material_hint.upper() if material_hint.upper() in ("STEEL", "PVC", "PPR", "HDPE") else "STEEL"
+                )
+                sz_meas = od_to_nominal_size(od, lay_mat) or f"OD{int(round(od))}"
+                direct_xd_by_size[sz_meas] += l_m
+        elif typ == "INSERT":
+            direct_xd_blocks += 1
+
+    # So sánh theo từng cỡ ống PIPE3 XDATA vs đo trực tiếp MLINE scale
+    xdata_p3_by_size: Dict[str, float] = defaultdict(float)
+    for p in merged["pipe3"].get("pipes", []):
+        xdata_p3_by_size[str(p["size"]).upper()] += float(p["length_mm"]) / 1000.0
+
+    discrepancies: List[Dict[str, Any]] = []
+    if direct_xd_by_size and xdata_p3_by_size:
+        all_sz = sorted(set(direct_xd_by_size.keys()) | set(xdata_p3_by_size.keys()), key=extract_size_num)
+        for sz in all_sz:
+            q_xd = round(xdata_p3_by_size.get(sz, 0.0), 2)
+            q_dir = round(direct_xd_by_size.get(sz, 0.0), 2)
+            diff = round(q_xd - q_dir, 2)
+            if abs(diff) > max(0.2, 0.02 * max(q_xd, q_dir)):
+                discrepancies.append({
+                    "size": sz,
+                    "xdata_m": q_xd,
+                    "direct_measured_m": q_dir,
+                    "diff_m": diff,
+                    "note": "Chênh giữa cỡ ống XDATA và bề rộng MLINE đo trực tiếp — cần kiểm tra lại cỡ gán XDATA",
+                })
+
+    # Chuẩn hóa & tách tổng hợp rõ ràng (tất cả ống, phụ kiện, van, kép ren, mặt bích — KHÔNG giá đỡ)
+    all_items = build_cad_items_for_compare(merged, norms)
+    from cadai_boq_compare import CAT_LABELS_VI, _normalize_size_token
+    summary_agg: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    valves_total = 0
+    for it in all_items:
+        cat = it["cat"]
+        sz = _normalize_size_token(it["size"]) or str(it["size"]).strip().upper()
+        unit = it["unit"]
+        key = (cat, sz, unit)
+        if key not in summary_agg:
+            summary_agg[key] = {
+                "cat": cat,
+                "name": it.get("label") if cat in ("PIPE", "TRAY") else CAT_LABELS_VI.get(cat, cat),
+                "size": sz,
+                "unit": unit,
+                "qty": 0.0,
+                "notes": [],
+            }
+        summary_agg[key]["qty"] += float(it["qty"])
+        if it.get("note") and it["note"] not in summary_agg[key]["notes"]:
+            summary_agg[key]["notes"].append(it["note"])
+        if cat.startswith("VALVE") or cat in ("Y_STRAINER", "Y_STRAINER_SCREW", "Y_STRAINER_FLANGE",
+                                               "FLEX_JOINT", "FLEX_JOINT_RUBBER", "FLEX_JOINT_METAL",
+                                               "FLEX_JOINT_VIBRATION", "FLEX_JOINT_FJB",
+                                               "EXPANSION_JOINT", "SUCTION_DIFFUSER", "WATER_HAMMER"):
+            valves_total += int(round(float(it["qty"])))
+
+    unified_summary = [
+        {
+            "cat": v["cat"],
+            "name": v["name"],
+            "size": v["size"],
+            "unit": v["unit"],
+            "qty": round(v["qty"], 3 if v["unit"] == "m" else 2),
+            "note": "; ".join(v["notes"][:2]),
+        }
+        for _, v in sorted(summary_agg.items(), key=lambda x: (x[0][0] != "PIPE", x[0][0], extract_size_num(x[0][1])))
+    ]
+
+    p3_clean, p3_drawn_sup, p3_equips = normalize_fittings_and_nipples(merged["pipe3"].get("fittings", []), norms)
+    raw_clean, raw_drawn_sup, raw_equips = normalize_fittings_and_nipples(merged["raw_pipes"].get("fittings", []), norms)
+
+    merged["unified_summary"] = unified_summary
+    merged["crosscheck"] = {
+        "priority_pipeline": "1. XDATA -> 2. MLINE/Block/1-2-3 net khong XDATA -> 3. Doi chieu do truc tiep hinh hoc",
+        "supports_calculated": False,
+        "xdata_pipe_m": round(xd_pipe_m, 2),
+        "xdata_riser_m": round(xd_riser_m, 2),
+        "direct_measured_xdata_pipe_m": round(direct_xd_pipe_m, 2),
+        "raw_supplement_pipe_m": round(raw_pipe_m, 2),
+        "raw_supplement_riser_m": round(raw_riser_m, 2),
+        "total_pipe_m": round(xd_pipe_m + xd_riser_m + raw_pipe_m + raw_riser_m, 2),
+        "xdata_fittings_valves_qty": sum(f["qty"] for f in p3_clean)
+            + sum(int(f.get("qty", 0)) for f in merged["ong1"].get("fittings", []))
+            + sum(int(f.get("qty", 0)) for f in merged["iso"].get("fittings", []))
+            + sum(int(b.get("qty", 0)) for b in merged["conduit"].get("boxes", [])),
+        "raw_supplement_fittings_valves_qty": sum(f["qty"] for f in raw_clean),
+        "valves_and_accessories_total": valves_total,
+        "direct_xdata_blocks_count": direct_xd_blocks,
+        "drawn_supports_ignored_count": sum(x["qty"] for x in p3_drawn_sup) + sum(x["qty"] for x in raw_drawn_sup),
+        "equipment_blocks_ignored_count": sum(x["qty"] for x in p3_equips) + sum(x["qty"] for x in raw_equips),
+        "discrepancies": discrepancies,
+        "status": "KHOP_HINH_HOC" if not discrepancies else "CO_CHENH_LECH_CAN_KIEM_TRA",
+    }
+    return merged
 
 
 # ==============================================================================
@@ -1494,20 +1850,22 @@ def normalize_fittings_and_nipples(
     norms: Dict[str, Any],
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
-    Chuẩn hóa danh sách phụ kiện (cả PIPE3 XDATA lẫn bản vẽ thô):
-      - Tách riêng nhóm SUPPORT_DRAWN (support, support-chanel) và EQUIPMENT (DDC_B_1, AHU...)
-      - Nhận diện lại các block 'OTHER' thực chất là VAN (BA32E, BA15E, BG65P) hoặc MẶT BÍCH (FLG_40A...)
-      - Tự động tính KÉP REN (NIPPLE) = SL_Van * nipples_per_threaded_valve cho van nối ren nằm giữa ống.
-    Trả về: (clean_fittings, drawn_supports, equipment_items)
+    Chuẩn hóa danh sách phụ kiện & van (cả PIPE3 XDATA lẫn bản vẽ thô 1/2/3 nét):
+      - Tách riêng nhóm SUPPORT_DRAWN và EQUIPMENT
+      - Nhận diện chi tiết 15 loại block Van & Khớp nối chuẩn (BA*, BG*, BL*, GV_*, GLV_*, chPT*, ch*, stp*, st*, rp*, jp*, TPC*, jb*, ex*, SD-*)
+      - Tự động tính KÉP REN (NIPPLE) = SL_Van_ren * nipples_per_threaded_valve cho van/Y lọc nối ren giữa ống
+      - Tự động tính MẶT BÍCH (FLANGE) = SL_Van_bướm * flanges_per_butterfly_valve (theo chuẩn '+ 2 FLANGE').
     """
     defs = norms.get("defaults", {})
     max_thd_dn = int(defs.get("threaded_valve_max_dn", 50))
     nip_per_v = int(defs.get("nipples_per_threaded_valve", 2))
+    flg_per_bfv = int(defs.get("flanges_per_butterfly_valve", 2))
 
     clean: List[Dict[str, Any]] = []
     drawn_sup: List[Dict[str, Any]] = []
     equips: List[Dict[str, Any]] = []
     nipples_agg: Dict[Tuple[str, str, str], int] = defaultdict(int)
+    flanges_agg: Dict[Tuple[str, str, str], int] = defaultdict(int)
 
     for f in fittings:
         sys_n = f.get("sys", "STEEL")
@@ -1518,7 +1876,7 @@ def normalize_fittings_and_nipples(
         src_note = f.get("source", "") or f.get("dir", "")
         orig_name = sz
 
-        if cat == "OTHER":
+        if cat in ("OTHER", "VALVE"):
             parsed = parse_legacy_block_name(sz)
             if parsed:
                 _, new_cat, new_sz = parsed
@@ -1532,30 +1890,23 @@ def normalize_fittings_and_nipples(
             equips.append({"sys": sys_n, "name": sz, "layer": lay, "qty": qty})
             continue
 
-        clean.append({
-            "sys": sys_n,
-            "cat": cat,
-            "size": sz,
-            "layer": lay,
-            "qty": qty,
-            "source": src_note,
-        })
+        clean.append({"sys": sys_n, "cat": cat, "size": sz, "layer": lay, "qty": qty, "source": src_note})
 
-        # Tự cộng Kép ren (Nipple) cho van ren nằm giữa ống
-        if cat == "VALVE" and nip_per_v > 0:
+        if nip_per_v > 0 and sz != "CHUA_RO_SIZE":
             dn = extract_size_num(sz)
-            if is_threaded_valve(orig_name, dn, max_threaded_dn=max_thd_dn):
+            if is_threaded_valve(cat, orig_name, dn, max_threaded_dn=max_thd_dn):
                 nipples_agg[(sys_n, sz, lay)] += qty * nip_per_v
 
+        if flg_per_bfv > 0 and sz != "CHUA_RO_SIZE" and is_butterfly_valve(cat, orig_name):
+            flanges_agg[(sys_n, sz, lay)] += qty * flg_per_bfv
+
     for (sys_n, sz, lay), n_qty in sorted(nipples_agg.items(), key=lambda x: (x[0][0], extract_size_num(x[0][1]))):
-        clean.append({
-            "sys": sys_n,
-            "cat": "NIPPLE",
-            "size": sz,
-            "layer": lay,
-            "qty": n_qty,
-            "source": f"Van ren × {nip_per_v} (do van nằm giữa ống)",
-        })
+        clean.append({"sys": sys_n, "cat": "NIPPLE", "size": sz, "layer": lay, "qty": n_qty,
+                      "source": f"= Van/Y lọc ren * {nip_per_v} (do lắp giữa ống)"})
+
+    for (sys_n, sz, lay), f_qty in sorted(flanges_agg.items(), key=lambda x: (x[0][0], extract_size_num(x[0][1]))):
+        clean.append({"sys": sys_n, "cat": "FLANGE", "size": sz, "layer": lay, "qty": f_qty,
+                      "source": f"= Van bướm * {flg_per_bfv} (mặt bích kèm van bướm)"})
 
     return clean, drawn_sup, equips
 
@@ -1624,24 +1975,39 @@ def export_boq_excel(
     output_xlsx: str,
     ceiling_z_mm: Optional[float] = None,
     default_pipe_z_mm: Optional[float] = None,
+    include_supports: bool = False,
     compare_boq: str = "",
     compare_sheet: str = "",
 ) -> Dict[str, Any]:
-    """Xuất toàn bộ BOQ (cả XDATA 5 hệ lẫn bản vẽ thô không XDATA) + Giá đỡ + Cảnh báo ra Excel công thức động."""
-    sup = calculate_supports(
-        boq, norms, ceiling_z_mm=ceiling_z_mm, default_pipe_z_mm=default_pipe_z_mm
-    )
+    """
+    Xuất toàn bộ BOQ (ống, phụ kiện, van, kép ren, mặt bích, máng, conduit + đối chiếu trực tiếp) ra Excel.
+    - include_supports=False (MẶC ĐỊNH): KHÔNG tính giá đỡ/support và KHÔNG yêu cầu nhập cao độ sàn trên.
+    - include_supports=True: Bắt buộc truyền ceiling_z_mm (mm) để tạo thêm sheet Gia_Do_Vat_Tu_Phu.
+    """
+    defs = norms["defaults"]
+    sup = None
+    if include_supports:
+        if ceiling_z_mm is None:
+            raise ValueError(
+                "Khi tính giá đỡ/support (include_supports=True), bắt buộc phải hỏi người dùng nhập cao độ đáy sàn trên (ceiling_z_mm, mm)."
+            )
+        sup = calculate_supports(
+            boq, norms, ceiling_z_mm=ceiling_z_mm, default_pipe_z_mm=default_pipe_z_mm
+        )
     wb = openpyxl.Workbook()
 
     # --- Sheet 1: Dinh_Muc ---
     ws_dm = wb.active
     ws_dm.title = "Dinh_Muc"
-    defs = norms["defaults"]
+    slab_val = sup["ceiling_z_mm"] if sup else float(ceiling_z_mm if ceiling_z_mm is not None else defs["ceiling_slab_z_mm"])
+    def_z_val = sup["default_pipe_z_mm"] if sup else float(default_pipe_z_mm if default_pipe_z_mm is not None else 0.0)
+    allow_val = sup["allowance_mm"] if sup else float(defs["rod_extra_allowance_mm"])
+    min_rod_val = sup["min_rod_mm"] if sup else float(defs["min_rod_length_mm"])
     dm_rows = [
-        [1, "Cao độ đáy sàn trên (H_sàn - nơi bắt nở đạn)", sup["ceiling_z_mm"], "mm", "Người dùng nhập -> chỉnh ô này chiều dài ty ren tự cập nhật"],
-        [2, "Cao độ ống mặc định (khi ống chưa có Z XDATA)", sup["default_pipe_z_mm"], "mm", "Nếu = 0 thì ống chưa có Z tạm tính ty 1.2m"],
-        [3, "Đoạn dự phòng ty ren (ngàm nở + đai ốc)", sup["allowance_mm"], "mm", "Mặc định 250 mm"],
-        [4, "Chiều dài ty ren tối thiểu", sup["min_rod_mm"], "mm", "Mặc định 500 mm"],
+        [1, "Cao độ đáy sàn trên (H_sàn - chỉ dùng khi tính giá đỡ)", slab_val, "mm", "Chỉnh ô này khi bật tính giá đỡ/support"],
+        [2, "Cao độ ống mặc định (khi ống chưa có Z XDATA)", def_z_val, "mm", "Nếu = 0 thì ống chưa có Z tạm tính ty 1.2m"],
+        [3, "Đoạn dự phòng ty ren (ngàm nở + đai ốc)", allow_val, "mm", "Mặc định 250 mm"],
+        [4, "Chiều dài ty ren tối thiểu", min_rod_val, "mm", "Mặc định 500 mm"],
         [5, "Hệ số hao hụt Ống (3 nét, 1 nét, ISO, thô)", defs["pipe_wastage_pct"] / 100.0, "%", "Mặc định 5%"],
         [6, "Hệ số hao hụt Thang/Máng cáp", defs["tray_wastage_pct"] / 100.0, "%", "Mặc định 3%"],
         [7, "Hệ số hao hụt Ống điện Conduit", defs["conduit_wastage_pct"] / 100.0, "%", "Mặc định 5%"],
@@ -1673,8 +2039,36 @@ def export_boq_excel(
     cat_vi = {
         "ELBOW90": "Cút 90°", "ELBOW45": "Cút 45°", "TEE": "Tê",
         "REDUCER": "Côn thu", "Y": "Chạc Y", "Y45": "Chạc Y 45°",
-        "VALVE": "Van bi / Van khóa", "NIPPLE": "Kép ren (Nipple = Van × 2)",
-        "FLANGE": "Mặt bích", "CAP": "Nắp bịt / Nút bịt", "OTHER": "Phụ kiện khác"
+        "VALVE": "Van khóa",
+        "VALVE_BALL": "Van bi (Ball Valve)",
+        "VALVE_GATE": "Van cổng (Gate Valve)",
+        "VALVE_GLOBE": "Van cầu (Globe Valve)",
+        "VALVE_BUTTERFLY": "Van bướm (Butterfly Valve)",
+        "VALVE_BUTTERFLY_GEAR": "Van bướm tay quay (Gear)",
+        "VALVE_BUTTERFLY_LEVER": "Van bướm tay gạt (Lever)",
+        "VALVE_CHECK": "Van 1 chiều (Check Valve)",
+        "VALVE_CHECK_SCREW": "Van 1 chiều nối ren",
+        "VALVE_CHECK_FLANGE": "Van 1 chiều mặt bích",
+        "VALVE_SOLENOID": "Van điện từ (Solenoid Valve)",
+        "VALVE_2WAY": "Van điều khiển 2 ngả (2-Way)",
+        "VALVE_RELIEF": "Van xả áp (Relief Valve)",
+        "VALVE_PRV": "Van giảm áp (PRV)",
+        "VALVE_FLOW": "Van lưu lượng (Flow Valve)",
+        "Y_STRAINER": "Y lọc (Y-Strainer)",
+        "Y_STRAINER_SCREW": "Y lọc nối ren",
+        "Y_STRAINER_FLANGE": "Y lọc mặt bích",
+        "FLEX_JOINT": "Khớp nối mềm (Flexible)",
+        "FLEX_JOINT_RUBBER": "Khớp nối mềm cao su",
+        "FLEX_JOINT_METAL": "Khớp nối mềm kim loại",
+        "FLEX_JOINT_VIBRATION": "Khớp chống rung (Vibration)",
+        "FLEX_JOINT_FJB": "Khớp nối mềm F.J.B",
+        "EXPANSION_JOINT": "Khớp giãn nở (Expansion Joint)",
+        "SUCTION_DIFFUSER": "Khớp lọc hút (Suction Diffuser)",
+        "WATER_HAMMER": "Chống búa nước (Water Hammer)",
+        "NIPPLE": "Kép ren (Nipple = Van ren × 2)",
+        "FLANGE": "Mặt bích (Flange)",
+        "CAP": "Nắp bịt / Nút bịt",
+        "OTHER": "Phụ kiện khác",
     }
     p3_clean_fits, p3_drawn_sup, p3_equips = normalize_fittings_and_nipples(
         boq.get("pipe3", {}).get("fittings", []), norms
@@ -1845,57 +2239,59 @@ def export_boq_excel(
             {7: "#,##0.00", 8: "#,##0.00"},
         )
 
-    # --- Sheet 8: Gia_Do_Vat_Tu_Phu ---
-    ws_gd = wb.create_sheet("Gia_Do_Vat_Tu_Phu")
+    # --- Sheet 8: Gia_Do_Vat_Tu_Phu (CHỈ tạo khi người dùng yêu cầu tính giá đỡ/support) ---
     gd_rows: List[List[Any]] = []
-    for i, sr in enumerate(sup["support_rows"], 1):
-        r = 3 + i
-        f_base = f"=ROUNDUP(F{r}/H{r},0)"
-        f_tot_sets = f"=I{r}+J{r}"
-        f_rod_each = (
-            f'=IF(G{r}>0,MAX(Dinh_Muc!$C$7,(Dinh_Muc!$C$4-G{r}+Dinh_Muc!$C$6))/1000,'
-            f'IF(Dinh_Muc!$C$5>0,MAX(Dinh_Muc!$C$7,(Dinh_Muc!$C$4-Dinh_Muc!$C$5+Dinh_Muc!$C$6))/1000,1.2))'
+    if include_supports and sup:
+        ws_gd = wb.create_sheet("Gia_Do_Vat_Tu_Phu")
+        for i, sr in enumerate(sup["support_rows"], 1):
+            r = 3 + i
+            f_base = f"=ROUNDUP(F{r}/H{r},0)"
+            f_tot_sets = f"=I{r}+J{r}"
+            f_rod_each = (
+                f'=IF(G{r}>0,MAX(Dinh_Muc!$C$7,(Dinh_Muc!$C$4-G{r}+Dinh_Muc!$C$6))/1000,'
+                f'IF(Dinh_Muc!$C$5>0,MAX(Dinh_Muc!$C$7,(Dinh_Muc!$C$4-Dinh_Muc!$C$5+Dinh_Muc!$C$6))/1000,1.2))'
+            )
+            f_rod_tot = f"=ROUND(K{r}*N{r}*O{r},2)"
+            f_anchor = f"=K{r}*N{r}"
+            gd_rows.append([
+                i, sr["source"], sr["system"], sr["size"], sr["layer"],
+                sr["length_m"], sr["z_mm"], sr["spacing_m"],
+                f_base, sr["extra_sets"], f_tot_sets,
+                sr["hanger_type"], sr["rod_size"], sr["rods_per_set"],
+                f_rod_each, f_rod_tot, sr["steel_bar"], sr["steel_bar_m"], f_anchor, sr["note"],
+            ])
+        _style_table(
+            ws_gd,
+            "BẢNG TÍNH GIÁ ĐỠ, TY REN, THÉP HÌNH & NỞ ĐẠN (TREO TỪ SÀN TRÊN H_SÀN XUỐNG ỐNG Z)",
+            [
+                "STT", "Nguồn", "Hệ thống", "Kích thước", "Layer",
+                "Dài (m)", "Cao độ ống Z (mm)", "Bước giá đỡ (m)",
+                "Bộ cơ bản", "Gia cố PK", "Tổng số bộ",
+                "Loại giá đỡ / Cùm", "Cỡ ty", "Ty/bộ",
+                "Dài 1 ty (m)", "Tổng ty (m)", "Thép hình", "Tổng thép (m)", "Nở đạn (cái)", "Ghi chú tính cao độ"
+            ],
+            gd_rows,
+            [5, 18, 16, 12, 16, 10, 16, 14, 11, 11, 12, 26, 8, 8, 12, 12, 12, 14, 12, 38],
+            {6: "#,##0.00", 7: "#,##0", 8: "0.0", 9: "#,##0", 10: "#,##0", 11: "#,##0", 14: "0", 15: "0.00", 16: "#,##0.00", 18: "#,##0.00", 19: "#,##0"},
         )
-        f_rod_tot = f"=ROUND(K{r}*N{r}*O{r},2)"
-        f_anchor = f"=K{r}*N{r}"
-        gd_rows.append([
-            i, sr["source"], sr["system"], sr["size"], sr["layer"],
-            sr["length_m"], sr["z_mm"], sr["spacing_m"],
-            f_base, sr["extra_sets"], f_tot_sets,
-            sr["hanger_type"], sr["rod_size"], sr["rods_per_set"],
-            f_rod_each, f_rod_tot, sr["steel_bar"], sr["steel_bar_m"], f_anchor, sr["note"],
-        ])
-    _style_table(
-        ws_gd,
-        "BẢNG TÍNH GIÁ ĐỠ, TY REN, THÉP HÌNH & NỞ ĐẠN (TREO TỪ SÀN TRÊN H_SÀN XUỐNG ỐNG Z)",
-        [
-            "STT", "Nguồn", "Hệ thống", "Kích thước", "Layer",
-            "Dài (m)", "Cao độ ống Z (mm)", "Bước giá đỡ (m)",
-            "Bộ cơ bản", "Gia cố PK", "Tổng số bộ",
-            "Loại giá đỡ / Cùm", "Cỡ ty", "Ty/bộ",
-            "Dài 1 ty (m)", "Tổng ty (m)", "Thép hình", "Tổng thép (m)", "Nở đạn (cái)", "Ghi chú tính cao độ"
-        ],
-        gd_rows,
-        [5, 18, 16, 12, 16, 10, 16, 14, 11, 11, 12, 26, 8, 8, 12, 12, 12, 14, 12, 38],
-        {6: "#,##0.00", 7: "#,##0", 8: "0.0", 9: "#,##0", 10: "#,##0", 11: "#,##0", 14: "0", 15: "0.00", 16: "#,##0.00", 18: "#,##0.00", 19: "#,##0"},
-    )
 
-    start_sum = 5 + len(gd_rows)
-    ws_gd.cell(start_sum, 1, "TỔNG HỢP VẬT TƯ PHỤ GIÁ ĐỠ (CỘNG DỒN TỪ TẤT CẢ CÁC HỆ)").font = _BOLD_FONT
-    sum_hdrs = ["STT", "Tên vật tư phụ", "Đơn vị", "Tổng khối lượng"]
-    for ci, h in enumerate(sum_hdrs, 1):
-        c = ws_gd.cell(start_sum + 1, ci, h)
-        c.font = _HDR_FONT
-        c.fill = _HDR_FILL
-        c.border = _BORDER
-    for si, sm in enumerate(sup["summary_materials"], 1):
-        rr = start_sum + 1 + si
-        ws_gd.cell(rr, 1, si).border = _BORDER
-        ws_gd.cell(rr, 2, sm["name"]).border = _BORDER
-        ws_gd.cell(rr, 3, sm["unit"]).border = _BORDER
-        c_q = ws_gd.cell(rr, 4, sm["qty"])
-        c_q.border = _BORDER
-        c_q.number_format = "#,##0.00"
+        start_sum = 5 + len(gd_rows)
+        ws_gd.cell(start_sum, 1, "TỔNG HỢP VẬT TƯ PHỤ GIÁ ĐỠ (CỘNG DỒN TỪ TẤT CẢ CÁC HỆ)").font = _BOLD_FONT
+        sum_hdrs = ["STT", "Tên vật tư phụ", "Đơn vị", "Tổng khối lượng"]
+        for ci, h in enumerate(sum_hdrs, 1):
+            c = ws_gd.cell(start_sum + 1, ci, h)
+            c.font = _HDR_FONT
+            c.fill = _HDR_FILL
+            c.border = _BORDER
+        for si, sm in enumerate(sup["summary_materials"], 1):
+            rr = start_sum + 1 + si
+            ws_gd.cell(rr, 1, si).border = _BORDER
+            ws_gd.cell(rr, 2, sm["name"]).border = _BORDER
+            ws_gd.cell(rr, 3, sm["unit"]).border = _BORDER
+            c_q = ws_gd.cell(rr, 4, sm["qty"])
+            c_q.border = _BORDER
+            c_q.number_format = "#,##0.00"
+
 
     # --- Sheet 9: Canh_Bao_Loi ---
     ws_w = wb.create_sheet("Canh_Bao_Loi")
@@ -1915,24 +2311,58 @@ def export_boq_excel(
         for c in range(1, 7):
             ws_w.cell(r, c).fill = _WARN_FILL
 
+    # --- Sheet đối chiếu quét tự động (XDATA vs MLINE/Block/Nhận diện đo trực tiếp) ---
+    cc = boq.get("crosscheck")
+    if cc:
+        ws_cc = wb.create_sheet("Doi_Chieu_Quet")
+        cc_rows = [
+            [1, "Chiều dài ống từ XDATA (ngang)", cc.get("xdata_pipe_m", 0.0), "m", "Ưu tiên 1: XDATA 5 hệ"],
+            [2, "Chiều dài ống đứng từ XDATA (Riser)", cc.get("xdata_riser_m", 0.0), "m", "Ưu tiên 1: XDATA"],
+            [3, "Chiều dài đo trực tiếp trên hình học XDATA (đối chiếu)", cc.get("direct_measured_xdata_pipe_m", 0.0), "m", "Đo trực tiếp LINE/MLINE có XDATA"],
+            [4, "Chiều dài ống bổ sung từ không XDATA (MLINE/1-2-3 nét)", cc.get("raw_supplement_pipe_m", 0.0), "m", "Ưu tiên 2: Nhận diện trực tiếp"],
+            [5, "Chiều dài ống đứng bổ sung (chênh cao độ BOP)", cc.get("raw_supplement_riser_m", 0.0), "m", "Cộng vào ống nhánh / cỡ nhỏ hơn"],
+            [6, "Tổng chiều dài ống toàn bản vẽ", cc.get("total_pipe_m", 0.0), "m", "Đã hợp nhất không trùng lặp"],
+            [7, "Phụ kiện & Van từ XDATA", cc.get("xdata_fittings_valves_qty", 0), "Cái", "Bao gồm tự cộng kép ren & mặt bích"],
+            [8, "Phụ kiện & Van bổ sung (Block thường / 1 nét)", cc.get("raw_supplement_fittings_valves_qty", 0), "Cái", "Không bị sót van chưa gắn XDATA"],
+            [9, "Tổng số Van & Khớp nối phát hiện", cc.get("valves_and_accessories_total", 0), "Cái", "13 loại van 1 nét + 15 nhóm van 2,3 nét"],
+            [10, "Trạng thái đối chiếu hình học", cc.get("status", "OK"), "", f"Số điểm lệch cỡ MLINE vs XDATA: {len(cc.get('discrepancies', []))}"],
+        ]
+        for di, disc in enumerate(cc.get("discrepancies", []), 11):
+            cc_rows.append([
+                di, f"Lệch cỡ {disc['size']} (XDATA vs đo MLINE)", disc["diff_m"], "m",
+                f"XDATA={disc['xdata_m']}m | Đo trực tiếp={disc['direct_measured_m']}m ({disc['note']})",
+            ])
+        _style_table(
+            ws_cc,
+            "ĐỐI CHIẾU QUÉT TỰ ĐỘNG: XDATA vs BỔ SUNG MLINE/BLOCK & ĐO TRỰC TIẾP HÌNH HỌC",
+            ["STT", "Chỉ tiêu kiểm soát", "Giá trị", "Đơn vị", "Ghi chú"],
+            cc_rows,
+            [6, 48, 18, 10, 52],
+            {3: "#,##0.00"},
+        )
+
     # --- Sheet 0: Tong_Hop ---
     ws_th = wb.create_sheet("Tong_Hop", 0)
     meta = boq.get("meta", {})
+    sup_status_txt = "Đã tính (xem sheet Gia_Do_Vat_Tu_Phu)" if (include_supports and sup) else "Chưa tính (chỉ tính khi yêu cầu tính giá đỡ/support)"
     th_rows = [
         [1, "Bản vẽ nguồn", meta.get("drawing", ""), "", meta.get("mode", "XDATA")],
         [2, "Không gian / Đơn vị CAD", f"{meta.get('space', 'Model')} | {meta.get('insunits_name', 'mm')}", "", ""],
-        [3, "Cao độ đáy sàn trên (H_sàn - người dùng nhập)", "=Dinh_Muc!C4", "mm", "Chỉnh tại sheet Dinh_Muc"],
-        [4, "Cao độ ống mặc định (khi chưa có Z XDATA)", "=Dinh_Muc!C5", "mm", "Chỉnh tại sheet Dinh_Muc"],
-        [5, "Ống 3 nét XDATA (số hạng mục)", len(p3_rows), "Dòng", "Xem sheet Ong_3_Net"],
-        [6, "Thang / Máng cáp XDATA (số hạng mục)", len(t4_rows), "Dòng", "Xem sheet Mang_Dien"],
-        [7, "Ống 1 nét XDATA (số hạng mục)", len(p1_rows), "Dòng", "Xem sheet Ong_1_Net"],
-        [8, "Ống Isometric XDATA (số hạng mục)", len(iso_rows), "Dòng", "Xem sheet Ong_ISO"],
-        [9, "Ống Conduit & Hộp chia (số hạng mục)", len(cd_rows), "Dòng", "Xem sheet Ong_Conduit"],
-        [10, "Bản vẽ thường không XDATA (số hạng mục)", len(raw_rows), "Dòng", "Xem sheet Ong_Khong_XDATA (nếu có)"],
-        [11, "Tổng số bộ giá đỡ ống & máng", f"=SUM(Gia_Do_Vat_Tu_Phu!K4:K{max(4, 3 + len(gd_rows))})" if gd_rows else 0, "Bộ", "Công thức động"],
-        [12, "Tổng chiều dài ty ren các loại", f"=SUM(Gia_Do_Vat_Tu_Phu!P4:P{max(4, 3 + len(gd_rows))})" if gd_rows else 0, "m", "Tính theo H_sàn - Z_ống"],
-        [13, "Số đối tượng cảnh báo cần kiểm tra", len(w_rows), "Đối tượng", "Xem sheet Canh_Bao_Loi"],
+        [3, "Trạng thái tính Giá đỡ / Support", sup_status_txt, "", "Mặc định chỉ bóc ống, phụ kiện, van"],
+        [4, "Ống 3 nét XDATA (số hạng mục)", len(p3_rows), "Dòng", "Xem sheet Ong_3_Net"],
+        [5, "Thang / Máng cáp XDATA (số hạng mục)", len(t4_rows), "Dòng", "Xem sheet Mang_Dien"],
+        [6, "Ống 1 nét XDATA (số hạng mục)", len(p1_rows), "Dòng", "Xem sheet Ong_1_Net"],
+        [7, "Ống Isometric XDATA (số hạng mục)", len(iso_rows), "Dòng", "Xem sheet Ong_ISO"],
+        [8, "Ống Conduit & Hộp chia (số hạng mục)", len(cd_rows), "Dòng", "Xem sheet Ong_Conduit"],
+        [9, "Bổ sung không XDATA (MLINE/Block/1-2-3 nét)", len(raw_rows), "Dòng", "Xem sheet Ong_Khong_XDATA (nếu có)"],
+        [10, "Số đối tượng cảnh báo cần kiểm tra", len(w_rows), "Đối tượng", "Xem sheet Canh_Bao_Loi"],
     ]
+    if include_supports and sup:
+        th_rows.extend([
+            [11, "Cao độ đáy sàn trên (H_sàn - người dùng nhập)", "=Dinh_Muc!C4", "mm", "Chỉnh tại sheet Dinh_Muc"],
+            [12, "Tổng số bộ giá đỡ ống & máng", f"=SUM(Gia_Do_Vat_Tu_Phu!K4:K{max(4, 3 + len(gd_rows))})" if gd_rows else 0, "Bộ", "Công thức động"],
+            [13, "Tổng chiều dài ty ren các loại", f"=SUM(Gia_Do_Vat_Tu_Phu!P4:P{max(4, 3 + len(gd_rows))})" if gd_rows else 0, "m", "Tính theo H_sàn - Z_ống"],
+        ])
     _style_table(
         ws_th,
         "TỔNG HỢP KHỐI LƯỢNG CƠ ĐIỆN (CAD AI CONNECT MEP)",
@@ -1957,15 +2387,21 @@ def export_boq_excel(
         }
 
     wb.save(output_xlsx)
-    res_out = {
+    res_out: Dict[str, Any] = {
         "output_xlsx": os.path.abspath(output_xlsx),
-        "ceiling_z_mm": sup["ceiling_z_mm"],
-        "default_pipe_z_mm": sup["default_pipe_z_mm"],
+        "include_supports": bool(include_supports),
         "warnings_count": len(w_rows),
-        "support_sets_total": sum(r["total_sets"] for r in sup["support_rows"]),
-        "total_rod_m": round(sum(r["total_rod_m"] for r in sup["support_rows"]), 2),
-        "summary_materials": sup["summary_materials"],
     }
+    if include_supports and sup:
+        res_out.update({
+            "ceiling_z_mm": sup["ceiling_z_mm"],
+            "default_pipe_z_mm": sup["default_pipe_z_mm"],
+            "support_sets_total": sum(r["total_sets"] for r in sup["support_rows"]),
+            "total_rod_m": round(sum(r["total_rod_m"] for r in sup["support_rows"]), 2),
+            "summary_materials": sup["summary_materials"],
+        })
+    if cc:
+        res_out["crosscheck"] = cc
     if cmp_summary is not None:
         res_out["comparison"] = cmp_summary
     return res_out
@@ -1982,7 +2418,8 @@ if __name__ == "__main__":
     parser.add_argument("--material", default="AUTO", choices=["AUTO", "STEEL", "PVC", "PPR", "HDPE"])
     parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--norms", default=None, help="Đường dẫn file mep_norms.json")
-    parser.add_argument("--ceiling-z", type=float, required=True, help="Cao độ đáy sàn trên (mm) bắt buộc")
+    parser.add_argument("--include-supports", action="store_true", help="Bật tính giá đỡ/support (cần thêm --ceiling-z)")
+    parser.add_argument("--ceiling-z", type=float, default=None, help="Cao độ đáy sàn trên (mm) - chỉ bắt buộc khi --include-supports")
     parser.add_argument("--default-pipe-z", type=float, default=None, help="Cao độ ống mặc định (mm) khi chưa có XDATA")
     args = parser.parse_args()
 
@@ -1995,5 +2432,6 @@ if __name__ == "__main__":
         data, norms_data, args.output_xlsx,
         ceiling_z_mm=args.ceiling_z,
         default_pipe_z_mm=args.default_pipe_z,
+        include_supports=args.include_supports,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -5,6 +5,7 @@ Thực hiện tự động:
   2. Đăng ký C:\CAD_AI_CONNECT vào Support Path, Trusted Paths và Startup Suite của AutoCAD & ZWCAD
   3. Tự động nối MCP Server (autocad / zwcad) vào Claude Desktop (Microsoft Store & bản thường),
      Antigravity, Gemini CLI và Cursor (có sao lưu .bak trước khi sửa)
+  4. Tự động cài 4 Custom Agents (cadai-*.md) cho Antigravity vào .agents\ và ~/.gemini/agents\
 """
 from __future__ import annotations
 
@@ -362,6 +363,46 @@ def configure_ai_clients(
         merge_mcp_json(cursor_cfg, python_exe, server_script, cads, label="Cursor")
 
 
+
+ANTIGRAVITY_AGENT_FILES = [
+    "cadai-orchestrator.md",
+    "cadai-boq-qs.md",
+    "cadai-mep-drafter.md",
+    "cadai-qa-auditor.md",
+]
+
+
+def install_antigravity_agents(
+    install_dir: str,
+    home_override: Optional[str] = None,
+) -> int:
+    """Sao chép 4 file Custom Agent cadai-*.md vào <install_dir>\.agents và ~/.gemini/agents."""
+    src_dir = os.path.join(install_dir, "agents")
+    if not os.path.isdir(src_dir):
+        src_dir = install_dir
+
+    available = [fn for fn in ANTIGRAVITY_AGENT_FILES if os.path.exists(os.path.join(src_dir, fn))]
+    if not available:
+        log(f"  [CANH BAO] Khong tim thay file agent cadai-*.md trong {src_dir} (bo qua).")
+        return 0
+
+    if len(available) < len(ANTIGRAVITY_AGENT_FILES):
+        missing = [fn for fn in ANTIGRAVITY_AGENT_FILES if fn not in available]
+        log(f"  [CANH BAO] Thieu mot so file agent: {', '.join(missing)}")
+
+    home = home_override or os.path.expanduser("~")
+    targets = [
+        os.path.join(install_dir, ".agents"),
+        os.path.join(home, ".gemini", "agents"),
+    ]
+    for dst in targets:
+        os.makedirs(dst, exist_ok=True)
+        for fn in available:
+            shutil.copy2(os.path.join(src_dir, fn), os.path.join(dst, fn))
+        log(f"  [OK] Da cai {len(available)} Custom Agents cho Antigravity vao: {dst}")
+    return len(available)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Cad AI Connect 1-Click Installer")
     parser.add_argument("--install-dir", default=r"C:\CAD_AI_CONNECT")
@@ -369,6 +410,7 @@ def main() -> None:
     parser.add_argument("--clients", default="claude,gemini,antigravity", help="Danh sach AI client: claude,gemini,antigravity,cursor")
     parser.add_argument("--skip-pip", action="store_true")
     parser.add_argument("--skip-registry", action="store_true")
+    parser.add_argument("--skip-agents", action="store_true")
     args = parser.parse_args()
 
     install_dir = os.path.abspath(args.install_dir)
@@ -382,26 +424,33 @@ def main() -> None:
     log(f"  AI Clients      : {', '.join(clients)}")
     log("================================================================")
 
-    log("\n[1/3] Thiet lap moi truong Python & thu vien MCP...")
+    log("\n[1/4] Thiet lap moi truong Python & thu vien MCP...")
     python_exe = setup_venv(install_dir, skip_pip=args.skip_pip)
 
     if not args.skip_registry:
-        log("\n[2/3] Cau hinh AutoCAD / ZWCAD (Support Path + Trusted Path + Startup LISP)...")
+        log("\n[2/4] Cau hinh AutoCAD / ZWCAD (Support Path + Trusted Path + Startup LISP)...")
         if "autocad" in cads:
             configure_autocad(install_dir)
         if "zwcad" in cads:
             configure_zwcad(install_dir)
     else:
-        log("\n[2/3] Bo qua cau hinh Registry CAD (--skip-registry).")
+        log("\n[2/4] Bo qua cau hinh Registry CAD (--skip-registry).")
 
-    log("\n[3/3] Noi tu dong MCP Server vao AI Client...")
+    log("\n[3/4] Noi tu dong MCP Server vao AI Client...")
     configure_ai_clients(install_dir, python_exe, cads, clients)
+
+    if "antigravity" in clients and not args.skip_agents:
+        log("\n[4/4] Cai dat 4 Custom Agents cho Antigravity...")
+        install_antigravity_agents(install_dir)
+    else:
+        log("\n[4/4] Bo qua cai dat Custom Agents cho Antigravity.")
 
     log("\n================================================================")
     log("  [HOAN TAT] Cad AI Connect da san sang su dung!")
     log("  Buoc tiep theo:")
     log("    1. Khoi dong lai AutoCAD / ZWCAD (neu dang mo).")
     log("    2. Thoat han Claude Desktop / bam Refresh trong Manage MCP Servers cua Antigravity.")
+    log("    3. Tren Antigravity: kiem tra Plugins -> Installed -> Custom Agents (4 agent cadai-*).")
     log("    3. Thu lenh: 'Kiem tra trang thai nap LISP va boc khoi luong ban ve nay'")
     log("================================================================")
 

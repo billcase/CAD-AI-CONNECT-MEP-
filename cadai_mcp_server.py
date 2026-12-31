@@ -1,6 +1,6 @@
 """
 cadai_mcp_server.py - MCP Server đầy đủ cho Cad AI Connect (AutoCAD & ZWCAD)
-Gồm 2 bộ công cụ hợp nhất:
+Gồm 4 bộ công cụ hợp nhất (tổng 89 tool):
   A. FULL CÔNG CỤ MẶC ĐỊNH CỦA AUTOCAD / ZWCAD (56 tool `cad_*`):
      - Quản lý bản vẽ & Khung nhìn (info, list/use/new/open/save, undo, redo, zoom)
      - Đọc & Kiểm tra (get_selection, list_layers, list_blocks, list_entities, get_entity, measure, count_blocks, find_duplicates)
@@ -8,10 +8,18 @@ Gồm 2 bộ công cụ hợp nhất:
      - Ghi kích thước & Ghi chú (dim_linear, dim_aligned, dim_radius, dim_diameter, dim_angular, leader)
      - Chỉnh sửa (move, copy, rotate, scale, mirror, offset, array_rect, array_polar, fillet, chamfer, explode, join, set_props, delete)
      - Layer & Tương tác (manage_layer, pick_points, pick_objects, run_command, run_lisp)
-  B. BỘ CÔNG CỤ CHUYÊN NGÀNH CƠ ĐIỆN MEP (15 tool `cadai_*`):
+  B. BỘ CÔNG CỤ CHUYÊN NGÀNH CƠ ĐIỆN MEP (16 tool `cadai_*`):
      - Kiểm tra LISP, Bóc khối lượng chuẩn XDATA 5 hệ, Bóc bản vẽ thường không XDATA (1/2/3 nét),
        Tính giá đỡ (Support) theo cao độ đáy sàn trên (H_sàn - Z_ống), Xuất Excel BOQ công thức động,
        Khoanh lỗi thiếu dữ liệu và Vẽ tự động 5 hệ MEP gắn sẵn XDATA.
+  C. AUTOLISP STUDIO — MÔI TRƯỜNG VIẾT & QUẢN LÝ LISP TÍCH HỢP (14 tool):
+     - Runtime Bridge: info, get_selection
+     - Knowledge Base: kb_search, kb_save_snippet (ưu tiên đồng bộ XDATA PIPE3_DRAW cho ống & fitting)
+     - Composer: lisp_compose, lisp_explain, lisp_refactor
+     - Validator: lisp_check, lisp_guard
+     - Project Manager: lisp_save, lisp_test (trên bản vẽ nháp), lisp_rollback, lisp_history, lisp_package
+  D. QUẢN LÝ SKILL NGƯỜI DÙNG (3 tool — dùng cho skill `tao-skill`):
+     - list_skills (tránh trùng), get_skill (đọc skill cũ khi sửa), save_skill (lưu sau khi duyệt, có kiểm tra an toàn)
 
 Chạy server:
     python cadai_mcp_server.py --cad autocad
@@ -29,6 +37,8 @@ from typing import Any, Dict, List, Optional
 from mcp.server.fastmcp import FastMCP
 
 import cadai_cad_ops as cad
+from cadai_autolisp_studio import register_autolisp_studio
+from cadai_skill_tools import register_skill_tools
 from cadai_boq_compare import (
     compare_boq_datasets,
     load_reference_boq,
@@ -37,6 +47,7 @@ from cadai_boq_compare import (
 from cadai_mep_engine import (
     analyze_raw_drawing,
     build_cad_items_for_compare,
+    build_hybrid_boq,
     calculate_supports,
     export_boq_excel,
     load_norms,
@@ -54,6 +65,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BOQ_BRIDGE_LSP = os.path.join(BASE_DIR, "cadai_boq_bridge.lsp")
 DRAW_BRIDGE_LSP = os.path.join(BASE_DIR, "cadai_draw_bridge.lsp")
 DEFAULT_NORMS = os.path.join(BASE_DIR, "mep_norms.json")
+SKILLS_DIR = os.environ.get("CADAI_SKILLS_DIR", os.path.join(BASE_DIR, "skills"))
 
 CAD_PROGIDS = {
     "autocad": ["AutoCAD.Application"] + [
@@ -104,7 +116,7 @@ class CADBridge:
         cmds = []
         if os.path.exists(BOQ_BRIDGE_LSP):
             p = self._lsp_path(BOQ_BRIDGE_LSP)
-            cmds.append(f'(if (not cadai:scan-raw) (load "{p}"))')
+            cmds.append(f'(if (or (not cadai:scan-raw) (not (numberp *cadai:bridge-ver*)) (< *cadai:bridge-ver* 8)) (load "{p}"))')
         if os.path.exists(DRAW_BRIDGE_LSP):
             p = self._lsp_path(DRAW_BRIDGE_LSP)
             cmds.append(f'(if (not cadai:draw-ong1) (load "{p}"))')
@@ -729,7 +741,7 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
         return bridge.run_lisp_expr(expression, timeout_s=20.0)
 
     # ==========================================================================
-    # PHẦN B: BỘ CÔNG CỤ CHUYÊN NGÀNH CƠ ĐIỆN MEP (15 TOOLS)
+    # PHẦN B: BỘ CÔNG CỤ CHUYÊN NGÀNH CƠ ĐIỆN MEP (16 TOOLS)
     # ==========================================================================
     @mcp.tool()
     def cadai_check_lisp() -> Dict[str, Any]:
@@ -737,10 +749,36 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
         return bridge.call_lisp_json('(cadai:check-loaded "{out}")')
 
     @mcp.tool()
+    def cadai_boq_auto(
+        scope_layer: str = "",
+        pipe_style: str = "AUTO",
+        material_hint: str = "AUTO",
+        scale_factor: float = 1.0,
+    ) -> Dict[str, Any]:
+        """
+        CÔNG CỤ MẶC ĐỊNH KHI NGƯỜI DÙNG YÊU CẦU "tính khối lượng ống" / "tính BOQ" / "tính khối lượng".
+        Tự động bóc TOÀN BỘ khối lượng trên bản vẽ (ống, phụ kiện, van, kép ren, mặt bích, máng, conduit — TRỪ GIÁ ĐỠ):
+          1. Ưu tiên đọc XDATA (5 hệ: PIPE3_DRAW, T4_TRAY, PIPE1_DRAW, ISO_DRAW, BILL_CONDUIT)
+          2. Tự bổ sung các đối tượng không có XDATA (MLINE, Block van/khớp nối/phụ kiện thường, ống 1/2/3 nét, 13 ký hiệu van 1 nét)
+          3. Đối chiếu chéo với đo trực tiếp trên bản vẽ (`crosscheck`) để phát hiện sai lệch cỡ/chiều dài.
+        KHÔNG tính giá đỡ/support và KHÔNG hỏi cao độ sàn trên ở bước này.
+        scope_layer: để trống = toàn bản vẽ, hoặc tên layer (hỗ trợ nhiều layer cách nhau dấu phẩy, VD: 'NEW-FCSR,VALVE').
+        """
+        xdata_boq = cadai_boq_scan(system="ALL", scope_layer=scope_layer)
+        lay_arg = f'"{scope_layer}"' if scope_layer else "nil"
+        raw_data = bridge.call_lisp_json(f'(cadai:scan-raw "{{out}}" {lay_arg})', timeout_s=30.0)
+        norms = load_norms(DEFAULT_NORMS)
+        return build_hybrid_boq(
+            xdata_boq, raw_data, norms,
+            pipe_style=pipe_style, material_hint=material_hint, scale_factor=scale_factor,
+        )
+
+    @mcp.tool()
     def cadai_boq_scan(system: str = "ALL", scope_layer: str = "") -> Dict[str, Any]:
         """
-        Quét dữ liệu bóc tách khối lượng thật từ XDATA trong bản vẽ đang mở.
+        Quét riêng dữ liệu XDATA trong bản vẽ đang mở (ưu tiên dùng cadai_boq_auto cho bóc BOQ tổng hợp).
         system: 'ALL' | 'PIPE3' | 'T4' | 'ONG1' | 'ISO' | 'CONDUIT'
+        scope_layer: để trống = toàn bộ, hoặc truyền tên layer / wildcard (VD: 'NEW-FCSR' hoặc 'NEW-FCSR*').
         """
         sys_u = system.upper()
         lay_arg = f'"{scope_layer}"' if scope_layer else "nil"
@@ -766,7 +804,7 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
         scale_factor: float = 1.0,
     ) -> Dict[str, Any]:
         """
-        Quét và nhận diện bản vẽ KHÔNG có XDATA / KHÔNG MLINE / KHÔNG Block (ống vẽ bằng LINE/PLINE 1, 2, 3 nét).
+        Quét riêng phần bản vẽ KHÔNG có XDATA (ống vẽ bằng LINE/PLINE/MLINE 1, 2, 3 nét, block thường, 13 ký hiệu van 1 nét).
         pipe_style: 'AUTO' | '1LINE' | '2LINE' | '3LINE'
         material_hint: 'AUTO' | 'STEEL' | 'PVC' | 'PPR' | 'HDPE'
         scale_factor: hệ số quy đổi đơn vị vẽ sang mm (1.0 nếu vẽ mm, 1000.0 nếu vẽ m).
@@ -780,23 +818,34 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
     @mcp.tool()
     def cadai_calc_supports(
         ceiling_z_mm: float,
+        mode: str = "AUTO",
         system: str = "ALL",
         default_pipe_z_mm: Optional[float] = None,
         scope_layer: str = "",
+        pipe_style: str = "AUTO",
+        material_hint: str = "AUTO",
+        scale_factor: float = 1.0,
     ) -> Dict[str, Any]:
         """
-        Tính toán giá đỡ, ty ren, thép V/U, nở đạn, cùm treo cho bản vẽ chuẩn XDATA.
-        - ceiling_z_mm (BẮT BUỘC do người dùng nhập): cao độ đáy sàn trên (mm), nơi bắt nở đạn treo xuống ống.
-        - Cao độ trong XDATA là cao độ ống (Z_ống) -> L_ty = H_sàn - Z_ống + 250mm.
-        - default_pipe_z_mm: cao độ ống mặc định (mm) cho các tuyến chưa có Z.
+        CHỈ GỌI KHI NGƯỜI DÙNG YÊU CẦU TÍNH GIÁ ĐỠ / SUPPORT.
+        - ceiling_z_mm (BẮT BUỘC hỏi người dùng nhập): cao độ đáy sàn trên (mm), nơi bắt nở đạn treo xuống ống.
+        - mode: 'AUTO' (hợp nhất XDATA + không XDATA) | 'XDATA' | 'RAW'.
+        - default_pipe_z_mm: cao độ ống mặc định (mm) cho các tuyến chưa có cao độ Z.
         """
-        boq = cadai_boq_scan(system=system, scope_layer=scope_layer)
+        m_u = (mode or "AUTO").upper()
+        if m_u == "RAW":
+            boq = cadai_boq_scan_raw(scope_layer=scope_layer, pipe_style=pipe_style, material_hint=material_hint, scale_factor=scale_factor)
+        elif m_u == "XDATA":
+            boq = cadai_boq_scan(system=system, scope_layer=scope_layer)
+        else:
+            boq = cadai_boq_auto(scope_layer=scope_layer, pipe_style=pipe_style, material_hint=material_hint, scale_factor=scale_factor)
         norms = load_norms(DEFAULT_NORMS)
         sup = calculate_supports(
             boq, norms, ceiling_z_mm=ceiling_z_mm, default_pipe_z_mm=default_pipe_z_mm
         )
         return {
             "drawing": boq.get("meta", {}).get("drawing", ""),
+            "mode": m_u,
             "ceiling_z_mm": sup["ceiling_z_mm"],
             "default_pipe_z_mm": sup["default_pipe_z_mm"],
             "warnings_count": len(boq.get("warnings", [])),
@@ -812,7 +861,7 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
     @mcp.tool()
     def cadai_compare_boq(
         compare_source: str = "ACTIVE_EXCEL",
-        mode: str = "XDATA",
+        mode: str = "AUTO",
         system: str = "ALL",
         scope_layer: str = "",
         compare_sheet: str = "",
@@ -822,15 +871,21 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
     ) -> Dict[str, Any]:
         """
         So sánh khối lượng CAD hiện tại với bản BOQ đang mở trên Excel ('ACTIVE_EXCEL') hoặc file .xlsx/.csv.
-        mode: 'XDATA' (5 hệ chuẩn) | 'RAW' (bản vẽ không XDATA 1/2/3 nét).
+        mode: 'AUTO' (mặc định: hợp nhất XDATA + không XDATA, trừ giá đỡ) | 'XDATA' | 'RAW'.
         """
-        if mode.upper() == "RAW":
+        m_u = (mode or "AUTO").upper()
+        if m_u == "RAW":
             boq = cadai_boq_scan_raw(
                 scope_layer=scope_layer, pipe_style=pipe_style,
                 material_hint=material_hint, scale_factor=scale_factor,
             )
-        else:
+        elif m_u == "XDATA":
             boq = cadai_boq_scan(system=system, scope_layer=scope_layer)
+        else:
+            boq = cadai_boq_auto(
+                scope_layer=scope_layer, pipe_style=pipe_style,
+                material_hint=material_hint, scale_factor=scale_factor,
+            )
         norms = load_norms(DEFAULT_NORMS)
         ref_boq = load_reference_boq(compare_source, sheet_name=compare_sheet)
         tol = float(norms.get("defaults", {}).get("boq_compare_tolerance_pct", 2.0))
@@ -839,30 +894,10 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
     @mcp.tool()
     def cadai_export_boq_xlsx(
         output_xlsx: str,
-        ceiling_z_mm: float,
+        include_supports: bool = False,
+        ceiling_z_mm: Optional[float] = None,
+        mode: str = "AUTO",
         system: str = "ALL",
-        default_pipe_z_mm: Optional[float] = None,
-        scope_layer: str = "",
-        compare_boq: str = "",
-        compare_sheet: str = "",
-    ) -> Dict[str, Any]:
-        """
-        Xuất Excel BOQ công thức động cho bản vẽ chuẩn XDATA (bắt buộc nhập ceiling_z_mm và có xác nhận trước khi ghi).
-        - compare_boq: để trống nếu không so sánh, truyền 'ACTIVE_EXCEL' để tự đối chiếu với bản BOQ đang mở trên Excel,
-          hoặc truyền đường dẫn file .xlsx/.csv đối chiếu (tự sinh sheet So_Sanh_BOQ).
-        """
-        boq = cadai_boq_scan(system=system, scope_layer=scope_layer)
-        norms = load_norms(DEFAULT_NORMS)
-        return export_boq_excel(
-            boq, norms, output_xlsx=output_xlsx,
-            ceiling_z_mm=ceiling_z_mm, default_pipe_z_mm=default_pipe_z_mm,
-            compare_boq=compare_boq, compare_sheet=compare_sheet,
-        )
-
-    @mcp.tool()
-    def cadai_export_raw_boq_xlsx(
-        output_xlsx: str,
-        ceiling_z_mm: float,
         default_pipe_z_mm: Optional[float] = None,
         scope_layer: str = "",
         pipe_style: str = "AUTO",
@@ -872,9 +907,48 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
         compare_sheet: str = "",
     ) -> Dict[str, Any]:
         """
-        Xuất Excel BOQ + giá đỡ cho bản vẽ KHÔNG XDATA / KHÔNG MLINE / KHÔNG Block (1, 2, 3 nét).
+        Xuất Excel BOQ công thức động (phải có xác nhận của người dùng trước khi ghi file ra đĩa).
+        - mode='AUTO' (mặc định): hợp nhất XDATA -> MLINE/Block/nhận diện 1-2-3 nét + sheet Doi_Chieu_Quet.
+        - include_supports=False (mặc định): CHỈ xuất ống, phụ kiện, van, kép ren, mặt bích, máng, conduit (KHÔNG tính giá đỡ).
+        - include_supports=True: chỉ bật khi người dùng yêu cầu tính giá đỡ/support (khi đó bắt buộc nhập ceiling_z_mm).
         - compare_boq: truyền 'ACTIVE_EXCEL' để tự đối chiếu bản BOQ đang mở trên Excel, hoặc đường dẫn file .xlsx/.csv.
         """
+        if include_supports and ceiling_z_mm is None:
+            raise ValueError("Cần hỏi người dùng nhập cao độ đáy sàn trên (ceiling_z_mm, mm) trước khi xuất kèm giá đỡ/support.")
+        m_u = (mode or "AUTO").upper()
+        if m_u == "RAW":
+            boq = cadai_boq_scan_raw(scope_layer=scope_layer, pipe_style=pipe_style, material_hint=material_hint, scale_factor=scale_factor)
+        elif m_u == "XDATA":
+            boq = cadai_boq_scan(system=system, scope_layer=scope_layer)
+        else:
+            boq = cadai_boq_auto(scope_layer=scope_layer, pipe_style=pipe_style, material_hint=material_hint, scale_factor=scale_factor)
+        norms = load_norms(DEFAULT_NORMS)
+        return export_boq_excel(
+            boq, norms, output_xlsx=output_xlsx,
+            ceiling_z_mm=ceiling_z_mm, default_pipe_z_mm=default_pipe_z_mm,
+            include_supports=include_supports,
+            compare_boq=compare_boq, compare_sheet=compare_sheet,
+        )
+
+    @mcp.tool()
+    def cadai_export_raw_boq_xlsx(
+        output_xlsx: str,
+        include_supports: bool = False,
+        ceiling_z_mm: Optional[float] = None,
+        default_pipe_z_mm: Optional[float] = None,
+        scope_layer: str = "",
+        pipe_style: str = "AUTO",
+        material_hint: str = "AUTO",
+        scale_factor: float = 1.0,
+        compare_boq: str = "",
+        compare_sheet: str = "",
+    ) -> Dict[str, Any]:
+        """
+        Xuất Excel BOQ cho bản vẽ hoàn toàn KHÔNG XDATA (1, 2, 3 nét + 13 van 1 nét + 15 nhóm van 2,3 nét).
+        - include_supports=False (mặc định): không tính giá đỡ; chỉ bật True + truyền ceiling_z_mm khi người dùng yêu cầu tính giá đỡ/support.
+        """
+        if include_supports and ceiling_z_mm is None:
+            raise ValueError("Cần hỏi người dùng nhập cao độ đáy sàn trên (ceiling_z_mm, mm) trước khi xuất kèm giá đỡ/support.")
         boq = cadai_boq_scan_raw(
             scope_layer=scope_layer, pipe_style=pipe_style,
             material_hint=material_hint, scale_factor=scale_factor,
@@ -883,6 +957,7 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
         return export_boq_excel(
             boq, norms, output_xlsx=output_xlsx,
             ceiling_z_mm=ceiling_z_mm, default_pipe_z_mm=default_pipe_z_mm,
+            include_supports=include_supports,
             compare_boq=compare_boq, compare_sheet=compare_sheet,
         )
 
@@ -950,11 +1025,39 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
             f'(cadai:draw-conduit \'({pts_lsp}) {int(size_int)} "{{out}}")'
         )
 
+    # ==========================================================================
+    # PHẦN C: AUTOLISP STUDIO — MÔI TRƯỜNG VIẾT & QUẢN LÝ LISP TÍCH HỢP (14 TOOLS)
+    # Gồm 5 module hợp nhất: Runtime Bridge, Knowledge Base, Composer, Validator, Project Manager
+    # ==========================================================================
+    register_autolisp_studio(
+        mcp,
+        bridge=bridge,
+        default_cad=cad_type,
+        trusted_tmp_dir=BASE_DIR,
+    )
+
+    # ==========================================================================
+    # PHẦN D: QUẢN LÝ SKILL NGƯỜI DÙNG (3 TOOLS: list_skills, get_skill, save_skill)
+    # ==========================================================================
+    def _get_registered_tool_names() -> List[str]:
+        tm = getattr(mcp, "_tool_manager", None)
+        if tm is not None and hasattr(tm, "_tools"):
+            return list(tm._tools.keys())
+        if hasattr(mcp, "tools") and isinstance(mcp.tools, dict):
+            return list(mcp.tools.keys())
+        return []
+
+    register_skill_tools(
+        mcp,
+        skills_dir=SKILLS_DIR,
+        get_registered_tools=_get_registered_tool_names,
+    )
+
     return mcp
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Cad AI Connect MCP Server (Full CAD + MEP)")
+    parser = argparse.ArgumentParser(description="Cad AI Connect MCP Server (Full CAD + MEP + AutoLISP Studio)")
     parser.add_argument("--cad", choices=["autocad", "zwcad"], default="autocad")
     args = parser.parse_args()
     server = create_server(args.cad)

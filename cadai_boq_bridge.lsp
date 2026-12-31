@@ -26,6 +26,7 @@
 (vl-load-com)
 
 (setq *ca:hl-lay* "CADAI_AUDIT_HL")
+(setq *cadai:bridge-ver* 8)
 
 ;;; ---------------- TIEN ICH AN TOAN AUTOCAD & ZWCAD ----------------
 (defun ca:nth (n lst)
@@ -303,7 +304,7 @@
         (setq en (ssname ss i) i (1+ i)
               ed (entget en) lay (cdr (assoc 8 ed))
               xd (ca:getxd en "PIPE3_DRAW"))
-        (if (and xd (or (null scope_lay) (= scope_lay "") (= (strcase lay) (strcase scope_lay))))
+        (if (and xd (or (null scope_lay) (= scope_lay "") (wcmatch (strcase lay) (strcase scope_lay))))
           (progn
             (setq sys   (ca:str (ca:nth 0 xd))
                   cat   (ca:str (ca:nth 1 xd))
@@ -329,7 +330,7 @@
       (while (< i (sslength ss))
         (setq en (ssname ss i) i (1+ i)
               lay (cdr (assoc 8 (entget en))))
-        (if (and (or (null scope_lay) (= scope_lay "") (= (strcase lay) (strcase scope_lay)))
+        (if (and (or (null scope_lay) (= scope_lay "") (wcmatch (strcase lay) (strcase scope_lay)))
                  (not (ca:getxd en "PIPE3_DRAW")))
           (setq miss_ml (1+ miss_ml)
                 warns (cons (list "PIPE3_MISSING_XDATA" (ca:handle en) lay
@@ -408,7 +409,7 @@
               ed (entget en) typ (cdr (assoc 0 ed))
               lay (cdr (assoc 8 ed))
               xd (ca:getxd en "PIPE1_DRAW"))
-        (if (and xd (or (null scope_lay) (= scope_lay "") (= (strcase lay) (strcase scope_lay))))
+        (if (and xd (or (null scope_lay) (= scope_lay "") (wcmatch (strcase lay) (strcase scope_lay))))
           (progn
             (if (not (member (strcase lay) ongl)) (setq ongl (cons (strcase lay) ongl)))
             (cond
@@ -458,7 +459,7 @@
         (setq en (ssname ss i) i (1+ i)
               ed (entget en) lay (cdr (assoc 8 ed)))
         (if (and (member (strcase lay) ongl)
-                 (or (null scope_lay) (= scope_lay "") (= (strcase lay) (strcase scope_lay)))
+                 (or (null scope_lay) (= scope_lay "") (wcmatch (strcase lay) (strcase scope_lay)))
                  (not (ca:getxd en "PIPE1_DRAW")))
           (setq warns (cons (list "ONG1_MISSING_XDATA" (ca:handle en) lay (cdr (assoc 0 ed))
                                   (* (/ (ca:curve-len en) unit) 1000.0))
@@ -843,14 +844,40 @@
           ",\"x2\":" (ca:jnum (car p2)) ",\"y2\":" (ca:jnum (cadr p2))
           ",\"len\":" (ca:jnum l) "}"))
 
+(defun ca:bulge-arc-json (h lay p1 p2 b / dx dy chord sgn r_abs ang12 mid_x mid_y
+                                          theta dist_c nx ny cx cy a1 a2 tmp)
+  ;; Chuyen doan LWPOLYLINE co bulge (cong) sang ARC JSON de nhan dien van 1 net (Solenoid, Butterfly...)
+  (setq dx (- (car p2) (car p1))
+        dy (- (cadr p2) (cadr p1))
+        chord (sqrt (+ (* dx dx) (* dy dy))))
+  (if (and (> chord 1e-4) (> (abs b) 0.05))
+    (progn
+      (setq theta (* 4.0 (atan (abs b)))
+            r_abs (/ chord (* 2.0 (sin (* 0.5 theta))))
+            sgn   (if (> b 0.0) 1.0 -1.0)
+            dist_c (* r_abs (cos (* 0.5 theta)))
+            mid_x (* 0.5 (+ (car p1) (car p2)))
+            mid_y (* 0.5 (+ (cadr p1) (cadr p2)))
+            nx (/ (- dy) chord)
+            ny (/ dx chord)
+            cx (+ mid_x (* sgn dist_c nx))
+            cy (+ mid_y (* sgn dist_c ny))
+            a1 (* 180.0 (/ (angle (list cx cy) p1) pi))
+            a2 (* 180.0 (/ (angle (list cx cy) p2) pi)))
+      (if (< b 0.0)
+        (setq tmp a1 a1 a2 a2 tmp))
+      (strcat "{\"h\":" (ca:jstr h) ",\"lay\":" (ca:jstr lay)
+              ",\"cx\":" (ca:jnum cx) ",\"cy\":" (ca:jnum cy)
+              ",\"r\":" (ca:jnum r_abs) ",\"a1\":" (ca:jnum a1) ",\"a2\":" (ca:jnum a2) "}"))))
+
 (defun cadai:scan-raw (out_path scope_lay / sp flt ss i en ed typ lay lt col h p1 p2
                                             pts bls closed is_arc c r a1 a2 txt pt rot th
-                                            bname has_xd msc mpts mlen
-                                            jlines jmlines jarcs jcircs jtexts jblks fp)
+                                            bname has_xd msc mpts mlen b_arc xd_app
+                                            jlines jmlines jarcs jcircs jtexts jblks jxdrefs fp)
   (if (or (null out_path) (= out_path ""))
     (setq out_path (strcat (getvar "TEMPPREFIX") "cadai_raw.json")))
   (setq sp (ca:space)
-        jlines nil jmlines nil jarcs nil jcircs nil jtexts nil jblks nil)
+        jlines nil jmlines nil jarcs nil jcircs nil jtexts nil jblks nil jxdrefs nil)
   (setq flt (list (cons 410 sp) '(0 . "LINE,LWPOLYLINE,MLINE,ARC,CIRCLE,TEXT,MTEXT,INSERT")))
   (if (and scope_lay (/= scope_lay ""))
     (setq flt (append flt (list (cons 8 scope_lay)))))
@@ -864,7 +891,8 @@
               typ (cdr (assoc 0 ed))
               lay (cdr (assoc 8 ed))
               h   (cdr (assoc 5 ed))
-              has_xd (not (null (assoc -3 ed))))
+              has_xd (not (null (assoc -3 ed)))
+              xd_app (if has_xd (ca:str (caar (cdr (assoc -3 ed)))) ""))
         ;; Bo qua layer danh dau kiem toan cua chinh Cad AI Connect
         (if (and (/= (strcase lay) (strcase *ca:hl-lay*))
                  (/= (strcase lay) "TKONG_THIEU_DATA")
@@ -872,7 +900,7 @@
           (cond
             ((and (= typ "LINE") (not has_xd))
              (setq p1 (cdr (assoc 10 ed)) p2 (cdr (assoc 11 ed)))
-             (if (> (distance (list (car p1) (cadr p1)) (list (car p2) (cadr p2))) 0.5)
+             (if (> (distance (list (car p1) (cadr p1)) (list (car p2) (cadr p2))) 0.15)
                (setq jlines (cons (ca:line-json h lay (ca:ent-lt ed) (ca:ent-col ed) p1 p2 "LINE") jlines))))
 
             ((and (= typ "MLINE") (not has_xd))
@@ -906,12 +934,27 @@
              (setq pts (reverse pts) bls (reverse bls))
              (if (and closed (> (length pts) 2))
                (setq pts (append pts (list (car pts))) bls (append bls (list 0.0))))
-             (while (cadr pts)
-               (setq p1 (car pts) p2 (cadr pts)
-                     is_arc (and bls (> (abs (car bls)) 0.05)))
-               (if (and (not is_arc) (> (distance p1 p2) 0.5))
-                 (setq jlines (cons (ca:line-json h lay lt col p1 p2 "PLINE") jlines)))
-               (setq pts (cdr pts) bls (if bls (cdr bls) nil))))
+             (if (and closed (= (length pts) 3) bls (> (abs (car bls)) 0.9))
+               ;; LWPOLYLINE 2 dinh khep kin bulge=1 (hinh tron dac / cham van buom 1 net) -> xuat CIRCLE
+               (progn
+                 (setq p1 (nth 0 pts) p2 (nth 1 pts)
+                       c (list (* 0.5 (+ (car p1) (car p2))) (* 0.5 (+ (cadr p1) (cadr p2))))
+                       r (* 0.5 (distance p1 p2)))
+                 (if (> r 0.05)
+                   (setq jcircs (cons (strcat "{\"h\":" (ca:jstr h) ",\"lay\":" (ca:jstr lay)
+                                              ",\"cx\":" (ca:jnum (car c)) ",\"cy\":" (ca:jnum (cadr c))
+                                              ",\"r\":" (ca:jnum r) "}")
+                                      jcircs))))
+               (while (cadr pts)
+                 (setq p1 (car pts) p2 (cadr pts)
+                       is_arc (and bls (> (abs (car bls)) 0.05)))
+                 (cond
+                   (is_arc
+                    (if (setq b_arc (ca:bulge-arc-json h lay p1 p2 (car bls)))
+                      (setq jarcs (cons b_arc jarcs))))
+                   ((> (distance p1 p2) 0.15)
+                    (setq jlines (cons (ca:line-json h lay lt col p1 p2 "PLINE") jlines))))
+                 (setq pts (cdr pts) bls (if bls (cdr bls) nil)))))
 
             ((= typ "ARC")
              (setq c (cdr (assoc 10 ed)) r (cdr (assoc 40 ed))
@@ -954,7 +997,49 @@
                                          ",\"name\":" (ca:jstr bname)
                                          ",\"x\":" (ca:jnum (car pt)) ",\"y\":" (ca:jnum (cadr pt))
                                          ",\"rot\":" (ca:jnum rot) "}")
-                                 jblks)))))))))
+                                 jblks))))
+
+            ;; Luu hinh hoc cua doi tuong CO XDATA vao xd_refs (KHONG dem trung) de:
+            ;;  1) Suy kich thuoc cho van/phu kien khong XDATA nam tren ong co XDATA
+            ;;  2) Doi chieu cheo chieu dai & be rong MLINE/LINE do truc tiep vs XDATA
+            ((and (= typ "LINE") has_xd)
+             (setq p1 (cdr (assoc 10 ed)) p2 (cdr (assoc 11 ed))
+                   mlen (distance (list (car p1) (cadr p1)) (list (car p2) (cadr p2))))
+             (if (> mlen 0.5)
+               (setq jxdrefs (cons (strcat "{\"h\":" (ca:jstr h) ",\"typ\":\"LINE\",\"app\":" (ca:jstr xd_app)
+                                           ",\"lay\":" (ca:jstr lay) ",\"scale\":0"
+                                           ",\"x1\":" (ca:jnum (car p1)) ",\"y1\":" (ca:jnum (cadr p1))
+                                           ",\"x2\":" (ca:jnum (car p2)) ",\"y2\":" (ca:jnum (cadr p2))
+                                           ",\"len\":" (ca:jnum mlen) "}")
+                                   jxdrefs))))
+
+            ((and (= typ "MLINE") has_xd)
+             (setq msc (abs (if (assoc 40 ed) (cdr (assoc 40 ed)) 0.0))
+                   mpts nil)
+             (foreach it ed
+               (if (= (car it) 11)
+                 (setq mpts (cons (list (cadr it) (caddr it)) mpts))))
+             (setq mpts (reverse mpts))
+             (while (cadr mpts)
+               (setq p1 (car mpts) p2 (cadr mpts)
+                     mlen (distance p1 p2))
+               (if (> mlen 0.5)
+                 (setq jxdrefs (cons (strcat "{\"h\":" (ca:jstr h) ",\"typ\":\"MLINE\",\"app\":" (ca:jstr xd_app)
+                                             ",\"lay\":" (ca:jstr lay) ",\"scale\":" (ca:jnum msc)
+                                             ",\"x1\":" (ca:jnum (car p1)) ",\"y1\":" (ca:jnum (cadr p1))
+                                             ",\"x2\":" (ca:jnum (car p2)) ",\"y2\":" (ca:jnum (cadr p2))
+                                             ",\"len\":" (ca:jnum mlen) "}")
+                                     jxdrefs)))
+               (setq mpts (cdr mpts))))
+
+            ((and (= typ "INSERT") has_xd)
+             (setq pt (cdr (assoc 10 ed))
+                   bname (ca:effname en))
+             (if (and bname (/= bname ""))
+               (setq jxdrefs (cons (strcat "{\"h\":" (ca:jstr h) ",\"typ\":\"INSERT\",\"app\":" (ca:jstr xd_app)
+                                           ",\"lay\":" (ca:jstr lay) ",\"name\":" (ca:jstr bname)
+                                           ",\"x\":" (ca:jnum (car pt)) ",\"y\":" (ca:jnum (cadr pt)) "}")
+                                   jxdrefs)))))))))
 
   (setq fp (open out_path "w"))
   (if fp
@@ -972,7 +1057,8 @@
       (write-line "  \"arcs\":" fp)    (ca:write-arr fp (reverse jarcs))  (write-line "," fp)
       (write-line "  \"circles\":" fp) (ca:write-arr fp (reverse jcircs)) (write-line "," fp)
       (write-line "  \"texts\":" fp)   (ca:write-arr fp (reverse jtexts)) (write-line "," fp)
-      (write-line "  \"blocks\":" fp)  (ca:write-arr fp (reverse jblks))
+      (write-line "  \"blocks\":" fp)  (ca:write-arr fp (reverse jblks)) (write-line "," fp)
+      (write-line "  \"xd_refs\":" fp) (ca:write-arr fp (reverse jxdrefs))
       (write-line "}" fp)
       (close fp)
       out_path)

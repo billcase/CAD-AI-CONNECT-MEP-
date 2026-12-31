@@ -159,6 +159,48 @@ def clean_mcp_json(config_path: str) -> None:
         print(f"  [OK] Da go cau hinh Cad AI Connect khoi: {config_path}")
 
 
+
+ANTIGRAVITY_AGENT_FILES = [
+    "cadai-orchestrator.md",
+    "cadai-boq-qs.md",
+    "cadai-mep-drafter.md",
+    "cadai-qa-auditor.md",
+]
+
+
+def clean_antigravity_agents(
+    install_dir: str,
+    home_override: Optional[str] = None,
+) -> None:
+    """Chỉ gỡ đúng 4 file agent cadai-*.md, giữ nguyên các agent khác của người dùng."""
+    home = home_override or os.path.expanduser("~")
+    targets = [
+        os.path.join(install_dir, ".agents"),
+        os.path.join(home, ".gemini", "agents"),
+    ]
+    for dst in targets:
+        if not os.path.isdir(dst):
+            continue
+        removed = 0
+        for fn in ANTIGRAVITY_AGENT_FILES:
+            fp = os.path.join(dst, fn)
+            if os.path.exists(fp):
+                try:
+                    os.remove(fp)
+                    removed += 1
+                except OSError:
+                    pass
+        if removed:
+            print(f"  [OK] Da go {removed} Custom Agents Cad AI Connect khoi: {dst}")
+        # Chi xoa thu muc .agents trong thu muc cai dat neu da trong
+        if os.path.normcase(dst) == os.path.normcase(os.path.join(install_dir, ".agents")):
+            try:
+                if not os.listdir(dst):
+                    os.rmdir(dst)
+            except OSError:
+                pass
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Cad AI Connect Uninstaller")
     parser.add_argument("--install-dir", default=r"C:\CAD_AI_CONNECT")
@@ -185,6 +227,7 @@ def main() -> None:
         os.path.join(home, ".cursor", "mcp.json"),
     ]:
         clean_mcp_json(cfg)
+    clean_antigravity_agents(install_dir)
     print("  [HOAN TAT] Da go bo cau hinh Cad AI Connect.")
 
 

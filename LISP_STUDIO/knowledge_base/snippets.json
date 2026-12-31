@@ -1,0 +1,143 @@
+[
+  {
+    "id": "pipe3_xdata_sync",
+    "title": "Ghi & doc dong bo XDATA PIPE3_DRAW (6 truong cho ong & fitting)",
+    "tags": [
+      "xdata",
+      "pipe3_draw",
+      "pipe3",
+      "pipe",
+      "ong",
+      "fitting",
+      "phu kien",
+      "elbow",
+      "tee",
+      "reducer",
+      "valve",
+      "mep",
+      "px_set",
+      "px_get",
+      "tk3"
+    ],
+    "description": "Bo ham _px-set-sync / _px-get-sync / _px-sync-list ghi dong bo 6 truong XDATA PIPE3_DRAW (system, category, direction, size, riser, z_elev), tuong thich truc tiep voi PIPE3_XDATA.lsp va TK3.",
+    "code": "(defun _px-ensure-app ( / )\n  (if (not (tblsearch \"APPID\" \"PIPE3_DRAW\"))\n    (regapp \"PIPE3_DRAW\")\n  )\n)\n\n(defun _px-set-sync (en sys cat dir sz riser z-elev / ed xd)\n  ;; Dong bo XDATA chuan PIPE3_DRAW (6 truong: system, category, direction, size, riser, z_elev)\n  ;; Uu tien goi PX_SET neu PIPE3_XDATA.lsp da nap, neu chua co thi tu ghi dung cau truc -3\n  (if en\n    (if (member (type PX_SET) '(SUBR USUBR EXRXSUBR))\n      (PX_SET en\n              (if sys (vl-princ-to-string sys) \"\")\n              (if cat (vl-princ-to-string cat) \"\")\n              (if dir (vl-princ-to-string dir) \"\")\n              (if sz  (vl-princ-to-string sz)  \"\")\n              (if (numberp riser) (float riser) 0.0)\n              (if (numberp z-elev) (float z-elev) 0.0))\n      (progn\n        (_px-ensure-app)\n        (setq ed (entget en)\n              xd (list -3\n                   (list \"PIPE3_DRAW\"\n                     (cons 1000 (if sys (vl-princ-to-string sys) \"\"))\n                     (cons 1000 (if cat (vl-princ-to-string cat) \"\"))\n                     (cons 1000 (if dir (vl-princ-to-string dir) \"\"))\n                     (cons 1000 (if sz  (vl-princ-to-string sz)  \"\"))\n                     (cons 1040 (if (numberp riser) (float riser) 0.0))\n                     (cons 1040 (if (numberp z-elev) (float z-elev) 0.0))\n                   )))\n        (entmod (append ed (list xd)))\n      )\n    )\n  )\n)\n\n(defun _px-get-sync (en / ed xd vals)\n  ;; Doc 6 truong XDATA PIPE3_DRAW: (system category direction size riser z_elev)\n  (if en\n    (if (member (type PX_GET) '(SUBR USUBR EXRXSUBR))\n      (PX_GET en)\n      (progn\n        (setq ed (entget en '(\"PIPE3_DRAW\"))\n              xd (assoc -3 ed))\n        (if xd\n          (progn\n            (setq vals (mapcar 'cdr (cdadr xd)))\n            vals\n          )\n          nil\n        )\n      )\n    )\n    nil\n  )\n)\n\n(defun _px-sync-list (ent-list sys cat dir sz riser z-elev / en)\n  ;; Gan dong bo XDATA PIPE3_DRAW cho toan bo danh sach doi tuong vua ve (vd: 3 net ong / block fitting)\n  (foreach en ent-list\n    (if (and en (entget en))\n      (_px-set-sync en sys cat dir sz riser z-elev)\n    )\n  )\n)"
+  },
+  {
+    "id": "pipe_3line_entmake_xdata",
+    "title": "Ve doan ong 3 net (tam + 2 bien) bang entmakex va ghi dong bo XDATA",
+    "tags": [
+      "pipe",
+      "ong",
+      "3-line",
+      "entmakex",
+      "xdata",
+      "pipe3_draw",
+      "mep",
+      "draw"
+    ],
+    "description": "Tao 3 doan LINE (1 tim + 2 mep ong theo duong kinh OD) va gan ngay XDATA PIPE3_DRAW cho ca 3 net.",
+    "code": "(defun _draw-pipe-3line (p1 p2 od lay-pipe lay-cen sys dir sz riser z-elev / ang half p1a p2a p1b p2b e1 e2 ec)\n  (setq ang  (angle p1 p2)\n        half (/ (float od) 2.0)\n        p1a  (polar p1 (+ ang (/ pi 2.0)) half)\n        p2a  (polar p2 (+ ang (/ pi 2.0)) half)\n        p1b  (polar p1 (- ang (/ pi 2.0)) half)\n        p2b  (polar p2 (- ang (/ pi 2.0)) half)\n        e1   (entmakex (list '(0 . \"LINE\") (cons 8 lay-pipe) (cons 10 p1a) (cons 11 p2a)))\n        e2   (entmakex (list '(0 . \"LINE\") (cons 8 lay-pipe) (cons 10 p1b) (cons 11 p2b)))\n        ec   (entmakex (list '(0 . \"LINE\") (cons 8 lay-cen)  (cons 10 p1)  (cons 11 p2))))\n  (_px-sync-list (list e1 e2 ec) sys \"PIPE\" dir sz riser z-elev)\n  (list e1 e2 ec)\n)"
+  },
+  {
+    "id": "fitting_block_insert_xdata",
+    "title": "Chen block phu kien (Elbow/Tee/Reducer/Valve) va ghi dong bo XDATA",
+    "tags": [
+      "fitting",
+      "phu kien",
+      "elbow",
+      "tee",
+      "reducer",
+      "valve",
+      "block",
+      "insert",
+      "xdata",
+      "pipe3_draw"
+    ],
+    "description": "Chen block phu kien bang entmakex (khong bi anh huong OSMODE) va dong bo XDATA PIPE3_DRAW ngay lap tuc.",
+    "code": "(defun _insert-fitting-sync (blk-name ins-pt ang-rad scale lay sys cat dir sz riser z-elev / en)\n  (if (tblsearch \"BLOCK\" blk-name)\n    (progn\n      (setq en (entmakex\n                 (list\n                   '(0 . \"INSERT\")\n                   (cons 2 blk-name)\n                   (cons 8 (if lay lay (getvar \"CLAYER\")))\n                   (cons 10 ins-pt)\n                   (cons 41 (if scale (float scale) 1.0))\n                   (cons 42 (if scale (float scale) 1.0))\n                   (cons 43 (if scale (float scale) 1.0))\n                   (cons 50 (if ang-rad (float ang-rad) 0.0))\n                 )))\n      (if en (_px-set-sync en sys cat dir sz riser z-elev))\n      en\n    )\n    nil\n  )\n)"
+  },
+  {
+    "id": "ssget_loop_entmod",
+    "title": "Duyet SelectionSet va sua DXF (doi layer/mau)",
+    "tags": [
+      "selection",
+      "ssget",
+      "layer",
+      "polyline",
+      "entmod",
+      "change layer"
+    ],
+    "description": "Duyet tat ca doi tuong trong tap chon ss va cap nhat ma DXF (vi du ma 8 = Layer).",
+    "code": "(setq i 0 cnt 0)\n(while (< i (sslength ss))\n  (setq en (ssname ss i)\n        ed (entget en))\n  (if (assoc 8 ed)\n    (setq ed (subst (cons 8 target-layer) (assoc 8 ed) ed))\n    (setq ed (append ed (list (cons 8 target-layer))))\n  )\n  (if (entmod ed)\n    (setq cnt (1+ cnt))\n  )\n  (setq i (1+ i))\n)"
+  },
+  {
+    "id": "ensure_layer_exists",
+    "title": "Tao layer neu chua ton tai (entmake)",
+    "tags": [
+      "layer",
+      "tblsearch",
+      "entmake",
+      "create layer"
+    ],
+    "description": "Kiem tra layer bang tblsearch va tao nhanh bang entmake khong can goi command.",
+    "code": "(defun _ensure-layer (lay col / )\n  (if (not (tblsearch \"LAYER\" lay))\n    (entmake\n      (list\n        '(0 . \"LAYER\")\n        '(100 . \"AcDbSymbolTableRecord\")\n        '(100 . \"AcDbLayerTableRecord\")\n        (cons 2 lay)\n        '(70 . 0)\n        (cons 62 (if col col 7))\n        '(6 . \"Continuous\")\n      )\n    )\n  )\n)"
+  },
+  {
+    "id": "curve_total_length",
+    "title": "Tinh tong chieu dai Curve (Line/Polyline/Arc/Spline)",
+    "tags": [
+      "length",
+      "chieu dai",
+      "polyline",
+      "line",
+      "boq",
+      "thong ke",
+      "vlax-curve"
+    ],
+    "description": "Do chieu dai chinh xac cho Line, LWPolyline, Arc, Circle, Spline tren ca AutoCAD va ZWCAD.",
+    "code": "(defun _ent-length (en / obj res)\n  (setq obj (vlax-ename->vla-object en)\n        res (vl-catch-all-apply\n              '(lambda () (vlax-curve-getDistAtParam obj (vlax-curve-getEndParam obj)))))\n  (if (vl-catch-all-error-p res) 0.0 res)\n)"
+  },
+  {
+    "id": "mline_length_by_scale_layer",
+    "title": "Do chieu dai MLINE theo Scale va Layer (kieu lenh tml)",
+    "tags": [
+      "mline",
+      "tml",
+      "scale",
+      "layer",
+      "boq",
+      "thong ke",
+      "length"
+    ],
+    "description": "Tinh tong chieu dai doan MLINE bang cach cong khoang cach cac dinh ma 11, gom nhom theo Layer + Scale (ma 40).",
+    "code": "(defun _mline-length (en / ed pts p1 p2 tot)\n  (setq ed (entget en) pts '() tot 0.0)\n  (foreach item ed\n    (if (= (car item) 11) (setq pts (append pts (list (cdr item)))))\n  )\n  (while (> (length pts) 1)\n    (setq p1 (car pts) p2 (cadr pts)\n          tot (+ tot (distance p1 p2))\n          pts (cdr pts))\n  )\n  tot\n)"
+  },
+  {
+    "id": "entmake_lwpolyline",
+    "title": "Ve LWPolyline nhanh bang entmakex",
+    "tags": [
+      "entmake",
+      "entmakex",
+      "draw",
+      "ve",
+      "lwpolyline",
+      "polyline"
+    ],
+    "description": "Tao LWPOLYLINE tu danh sach diem 2D khong can tat/mo OSMODE.",
+    "code": "(defun _make-lwpoly (pts lay closed / dxf p)\n  (setq dxf (list\n              '(0 . \"LWPOLYLINE\")\n              '(100 . \"AcDbEntity\")\n              (cons 8 (if lay lay (getvar \"CLAYER\")))\n              '(100 . \"AcDbPolyline\")\n              (cons 90 (length pts))\n              (cons 70 (if closed 1 0))))\n  (foreach p pts\n    (setq dxf (append dxf (list (list 10 (car p) (cadr p)))))\n  )\n  (entmakex dxf)\n)"
+  },
+  {
+    "id": "export_csv_rows",
+    "title": "Xuat bang thong ke ra file CSV (tuong thich Excel)",
+    "tags": [
+      "csv",
+      "export",
+      "excel",
+      "boq",
+      "thong ke",
+      "file"
+    ],
+    "description": "Ghi danh sach cac dong ra file CSV (luu y: thao tac ghi file can xac nhan allow_danger).",
+    "code": "(defun _write-csv (filepath rows / fp line row item)\n  (setq fp (open filepath \"w\"))\n  (if fp\n    (progn\n      (foreach row rows\n        (setq line \"\")\n        (foreach item row\n          (if (> (strlen line) 0) (setq line (strcat line \",\")))\n          (setq line (strcat line \"\\\"\" (vl-princ-to-string item) \"\\\"\"))\n        )\n        (write-line line fp)\n      )\n      (close fp)\n      T\n    )\n    nil\n  )\n)"
+  }
+]

@@ -1,0 +1,68 @@
+[
+  {
+    "id": "command_pipe_fitting_xdata",
+    "title": "Lenh ve ong / phu kien MEP co ghi dong bo XDATA PIPE3_DRAW",
+    "tags": [
+      "pipe",
+      "ong",
+      "fitting",
+      "phu kien",
+      "elbow",
+      "tee",
+      "reducer",
+      "valve",
+      "mep",
+      "xdata",
+      "pipe3_draw",
+      "qq1",
+      "qq2",
+      "qq3",
+      "qq4"
+    ],
+    "description": "Khung lenh uu tien cho ve ong/fitting: day du *error*, UndoMark, OSMODE, va tu dong ghi dong bo 6 truong XDATA PIPE3_DRAW (tuong thich PX_SET/TK3) cho moi doi tuong ong/phu kien tao ra.",
+    "skeleton": "{header}\n(vl-load-com)\n\n;; ============================================================================\n;; HAM DONG BO XDATA CHUAN PIPE3_DRAW (TUONG THICH PIPE3_XDATA.lsp & TK3)\n;; 6 truong: system(1000) category(1000) direction(1000) size(1000) riser(1040) z_elev(1040)\n;; ============================================================================\n(defun {prefix}-ensure-app ( / )\n  (if (not (tblsearch \"APPID\" \"PIPE3_DRAW\"))\n    (regapp \"PIPE3_DRAW\")\n  )\n)\n\n(defun {prefix}-px-set (en sys cat dir sz riser z-elev / ed xd)\n  (if en\n    (if (member (type PX_SET) '(SUBR USUBR EXRXSUBR))\n      (PX_SET en\n              (if sys (vl-princ-to-string sys) \"\")\n              (if cat (vl-princ-to-string cat) \"\")\n              (if dir (vl-princ-to-string dir) \"\")\n              (if sz  (vl-princ-to-string sz)  \"\")\n              (if (numberp riser) (float riser) 0.0)\n              (if (numberp z-elev) (float z-elev) 0.0))\n      (progn\n        ({prefix}-ensure-app)\n        (setq ed (entget en)\n              xd (list -3\n                   (list \"PIPE3_DRAW\"\n                     (cons 1000 (if sys (vl-princ-to-string sys) \"\"))\n                     (cons 1000 (if cat (vl-princ-to-string cat) \"\"))\n                     (cons 1000 (if dir (vl-princ-to-string dir) \"\"))\n                     (cons 1000 (if sz  (vl-princ-to-string sz)  \"\"))\n                     (cons 1040 (if (numberp riser) (float riser) 0.0))\n                     (cons 1040 (if (numberp z-elev) (float z-elev) 0.0))\n                   )))\n        (entmod (append ed (list xd)))\n      )\n    )\n  )\n)\n\n(defun {prefix}-px-sync-batch (ent-list sys cat dir sz riser z-elev / en)\n  (foreach en ent-list\n    (if (and en (entget en))\n      ({prefix}-px-set en sys cat dir sz riser z-elev)\n    )\n  )\n)\n\n{helpers}\n(defun c:{cmd_name} ( / *error* _doc _old_osmode _old_cmdecho\n                        sys cat dir sz riser z-elev inp\n                        pt1 pt2 created-ents)\n  (defun *error* (msg)\n    (if _old_osmode (setvar \"OSMODE\" _old_osmode))\n    (if _old_cmdecho (setvar \"CMDECHO\" _old_cmdecho))\n    (if _doc (vl-catch-all-apply 'vla-EndUndoMark (list _doc)))\n    (if (and msg (not (wcmatch (strcase msg) \"*BREAK*,*CANCEL*,*EXIT*\")))\n      (princ (strcat \"\\nLoi: \" msg))\n    )\n    (princ)\n  )\n\n  (setq _doc (vla-get-ActiveDocument (vlax-get-acad-object))\n        _old_osmode (getvar \"OSMODE\")\n        _old_cmdecho (getvar \"CMDECHO\")\n        ;; Gia tri mac dinh (co the tu dong ke thua tu doi tuong mau dang chon)\n        sys    \"{default_sys}\"\n        cat    \"{default_cat}\"\n        dir    \"{default_dir}\"\n        sz     \"{default_size}\"\n        riser  {default_riser}\n        z-elev {default_zelev}\n        created-ents '())\n  (setvar \"CMDECHO\" 0)\n  (vl-catch-all-apply 'vla-StartUndoMark (list _doc))\n\n  ;; Nhap nhanh thong so dong bo XDATA (Enter giu gia tri mac dinh)\n  (setq inp (getstring T (strcat \"\\nHe thong (System) <\" sys \">: \")))\n  (if (and inp (/= inp \"\")) (setq sys inp))\n\n  (setq inp (getstring T (strcat \"\\nKich thuoc (Size/DN) <\" sz \">: \")))\n  (if (and inp (/= inp \"\")) (setq sz inp))\n\n  (setq inp (getreal (strcat \"\\nCao do Z <\" (rtos z-elev 2 1) \">: \")))\n  (if inp (setq z-elev (float inp)))\n\n  ;; --- NOI DUNG VE ONG / FITTING ---\n  {body}\n\n  ;; --- DONG BO XDATA PIPE3_DRAW CHO TOAN BO DOI TUONG VUA VE ---\n  (if created-ents\n    (progn\n      ({prefix}-px-sync-batch created-ents sys cat dir sz riser z-elev)\n      (princ (strcat \"\\nHoan tat! Da tao va ghi dong bo XDATA PIPE3_DRAW cho \"\n                     (itoa (length created-ents)) \" doi tuong [\" sys \"/\" cat \"/\" sz \"/Z=\"\n                     (rtos z-elev 2 1) \"].\"))\n    )\n  )\n\n  (setvar \"OSMODE\" _old_osmode)\n  (setvar \"CMDECHO\" _old_cmdecho)\n  (vl-catch-all-apply 'vla-EndUndoMark (list _doc))\n  (princ)\n)\n(princ \"\\nDa nap lenh {cmd_name} (co dong bo XDATA PIPE3_DRAW).\")\n(princ)\n"
+  },
+  {
+    "id": "command_basic",
+    "title": "Lenh co ban (co *error*, UndoMark, OSMODE)",
+    "tags": [
+      "basic",
+      "co ban",
+      "command",
+      "general"
+    ],
+    "description": "Khung lenh chuan cho AutoCAD & ZWCAD, day du header, *error* cuc bo, vla-StartUndoMark/EndUndoMark va luu/tra OSMODE.",
+    "skeleton": "{header}\n(vl-load-com)\n\n{helpers}\n(defun c:{cmd_name} ( / *error* _doc _old_osmode _old_cmdecho pt1)\n  (defun *error* (msg)\n    (if _old_osmode (setvar \"OSMODE\" _old_osmode))\n    (if _old_cmdecho (setvar \"CMDECHO\" _old_cmdecho))\n    (if _doc (vl-catch-all-apply 'vla-EndUndoMark (list _doc)))\n    (if (and msg (not (wcmatch (strcase msg) \"*BREAK*,*CANCEL*,*EXIT*\")))\n      (princ (strcat \"\\nLoi: \" msg))\n    )\n    (princ)\n  )\n\n  (setq _doc (vla-get-ActiveDocument (vlax-get-acad-object))\n        _old_osmode (getvar \"OSMODE\")\n        _old_cmdecho (getvar \"CMDECHO\"))\n  (setvar \"CMDECHO\" 0)\n  (vl-catch-all-apply 'vla-StartUndoMark (list _doc))\n\n  ;; --- NOI DUNG CHINH ---\n  {body}\n\n  (setvar \"OSMODE\" _old_osmode)\n  (setvar \"CMDECHO\" _old_cmdecho)\n  (vl-catch-all-apply 'vla-EndUndoMark (list _doc))\n  (princ)\n)\n(princ \"\\nDa nap lenh {cmd_name}.\")\n(princ)\n"
+  },
+  {
+    "id": "command_selection",
+    "title": "Lenh xu ly tap chon doi tuong (SelectionSet + loc DXF)",
+    "tags": [
+      "selection",
+      "ssget",
+      "layer",
+      "polyline",
+      "doi layer",
+      "sua",
+      "chinh sua"
+    ],
+    "description": "Khung lenh chon nhieu doi tuong (tu dong dien bo loc DXF theo ngu canh CAD), duyet an toan, boc UndoMark.",
+    "skeleton": "{header}\n(vl-load-com)\n\n{helpers}\n(defun c:{cmd_name} ( / *error* _doc _old_osmode _old_cmdecho ss i en ed cnt)\n  (defun *error* (msg)\n    (if _old_osmode (setvar \"OSMODE\" _old_osmode))\n    (if _old_cmdecho (setvar \"CMDECHO\" _old_cmdecho))\n    (if _doc (vl-catch-all-apply 'vla-EndUndoMark (list _doc)))\n    (if (and msg (not (wcmatch (strcase msg) \"*BREAK*,*CANCEL*,*EXIT*\")))\n      (princ (strcat \"\\nLoi: \" msg))\n    )\n    (princ)\n  )\n\n  (setq _doc (vla-get-ActiveDocument (vlax-get-acad-object))\n        _old_osmode (getvar \"OSMODE\")\n        _old_cmdecho (getvar \"CMDECHO\"))\n  (setvar \"CMDECHO\" 0)\n  (vl-catch-all-apply 'vla-StartUndoMark (list _doc))\n\n  (princ \"\\nChon doi tuong can xu ly: \")\n  (setq ss {ssget_expr})\n  (if ss\n    (progn\n      (setq i 0 cnt 0)\n      {body}\n      (princ (strcat \"\\nHoan tat! Da xu ly \" (itoa cnt) \" doi tuong.\"))\n    )\n    (princ \"\\nKhong co doi tuong nao duoc chon.\")\n  )\n\n  (setvar \"OSMODE\" _old_osmode)\n  (setvar \"CMDECHO\" _old_cmdecho)\n  (vl-catch-all-apply 'vla-EndUndoMark (list _doc))\n  (princ)\n)\n(princ \"\\nDa nap lenh {cmd_name}.\")\n(princ)\n"
+  },
+  {
+    "id": "command_boq_report",
+    "title": "Lenh thong ke / BOQ (tinh chieu dai, dem doi tuong, gom nhom theo Layer)",
+    "tags": [
+      "boq",
+      "thong ke",
+      "count",
+      "length",
+      "mep",
+      "bao cao",
+      "tk3",
+      "tml"
+    ],
+    "description": "Khung lenh thong ke MEP: chon doi tuong, gom nhom theo Layer va in bang ket qua ra Command Line.",
+    "skeleton": "{header}\n(vl-load-com)\n\n{helpers}\n(defun {prefix}-calc-length (en / obj res)\n  (setq obj (vlax-ename->vla-object en)\n        res (vl-catch-all-apply\n              '(lambda () (vlax-curve-getDistAtParam obj (vlax-curve-getEndParam obj)))))\n  (if (vl-catch-all-error-p res) 0.0 res)\n)\n\n(defun c:{cmd_name} ( / *error* _doc _old_cmdecho ss i en ed lay len stats entry item)\n  (defun *error* (msg)\n    (if _old_cmdecho (setvar \"CMDECHO\" _old_cmdecho))\n    (if _doc (vl-catch-all-apply 'vla-EndUndoMark (list _doc)))\n    (if (and msg (not (wcmatch (strcase msg) \"*BREAK*,*CANCEL*,*EXIT*\")))\n      (princ (strcat \"\\nLoi: \" msg))\n    )\n    (princ)\n  )\n\n  (setq _doc (vla-get-ActiveDocument (vlax-get-acad-object))\n        _old_cmdecho (getvar \"CMDECHO\")\n        stats '())\n  (setvar \"CMDECHO\" 0)\n  (vl-catch-all-apply 'vla-StartUndoMark (list _doc))\n\n  (princ \"\\nChon doi tuong can thong ke: \")\n  (setq ss {ssget_expr})\n  (if ss\n    (progn\n      (setq i 0)\n      (while (< i (sslength ss))\n        (setq en (ssname ss i)\n              ed (entget en)\n              lay (cdr (assoc 8 ed))\n              len ({prefix}-calc-length en)\n              entry (assoc lay stats))\n        (if entry\n          (setq stats (subst (list lay (1+ (cadr entry)) (+ (caddr entry) len)) entry stats))\n          (setq stats (cons (list lay 1 len) stats))\n        )\n        (setq i (1+ i))\n      )\n      (princ \"\\n--- KET QUA THONG KE ---\")\n      (foreach item stats\n        (princ (strcat \"\\nLayer: \" (car item)\n                       \" | SL: \" (itoa (cadr item))\n                       \" | Tong dai: \" (rtos (caddr item) 2 2)))\n      )\n      {body}\n    )\n    (princ \"\\nKhong co doi tuong nao duoc chon.\")\n  )\n\n  (setvar \"CMDECHO\" _old_cmdecho)\n  (vl-catch-all-apply 'vla-EndUndoMark (list _doc))\n  (princ)\n)\n(princ \"\\nDa nap lenh {cmd_name}.\")\n(princ)\n"
+  }
+]
