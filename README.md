@@ -19,7 +19,7 @@ Ho tro dong bo 5 he Co Dien (MEP): (Nếu dùng chung với HVAC15 hoạc HVAC23
   - Ong Isometric: ISO / DIMISO / TKISO                     [ISO_DRAW]
   - Ong dien Conduit & Hop chia: EE / CHB / TKDIEN          [BILL_CONDUIT]
 
-Hỗ trợ kết nối 71 tools:
+Hỗ trợ kết nối 89 tools:
 
 cad_info
 cad_list_drawings
@@ -78,6 +78,7 @@ cad_pick_objects
 cad_run_command
 cad_run_lisp
 cadai_check_lisp
+cadai_boq_auto
 cadai_boq_scan
 cadai_boq_scan_raw
 cadai_calc_supports
@@ -92,3 +93,20 @@ cadai_draw_t4
 cadai_draw_ong1
 cadai_draw_iso
 cadai_draw_conduit
+info
+get_selection
+kb_search
+kb_save_snippet
+lisp_compose
+lisp_explain
+lisp_refactor
+lisp_check
+lisp_guard
+lisp_save
+lisp_test
+lisp_rollback
+lisp_history
+lisp_package
+list_skills
+get_skill
+save_skill
