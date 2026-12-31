@@ -1,36 +1,25 @@
 ======================================================================
-  HUONG DAN SU DUNG NHANH SAU KHI CAI DAT (v9 - 1.8.0)
+  HUONG DAN SU DUNG NHANH SAU KHI CAI DAT
 ======================================================================
 
 1. KHOI DONG LAI PHAN MEM:
    - Dong va mo lai AutoCAD / ZWCAD (de nap tu dong cadai_startup.lsp).
    - Claude Desktop: thoat han (ca icon khay he thong) roi mo lai.
    - Antigravity   : mo Manage MCP Servers -> bam Refresh (hoac mo lai).
-   - Gemini CLI    : mo phien moi de nhan MCP Server (89 tools).
+   - Gemini CLI    : mo phien moi de nhan MCP Server.
 
 2. LENH TEST NHANH TRONG AUTOCAD / ZWCAD:
    - CADAI_BOQ_EXPORT : Quet toan bo 5 he MEP va xuat %TEMP%\cadai_boq.json
    - CADAI_RAW_EXPORT : Quet ban ve khong XDATA (1/2/3 net + van) ra %TEMP%\cadai_raw.json
+   - CADAI_GRID_SCAN  : Quet he luoi truc ket cau (1..12, A..K) ra %TEMP%\cadai_grids.json
    - CADAI_CLEAR_HL   : Xoa vong tron canh bao thieu XDATA (CADAI_AUDIT_HL)
 
 3. CAU LENH MAU DE SAI AI LAM VIEC:
-   [BOQ & Ve MEP]
    - "Kiem tra trang thai nap LISP tren AutoCAD."
-   - "Tinh khoi luong ong va phu kien trong ban ve dang mo, so sanh voi
-      file BOQ dang mo tren Excel."
-   - "Tinh gia do, ty ren va thanh V cho he ong voi cao do day san +4200mm."
+   - "Boc khoi luong toan bo ban ve dang mo voi cao do day san +4200mm,
+      khoanh tron doi tuong thieu XDATA va xuat Excel BOQ ra Desktop."
+   - "Tinh gia do, ty ren va thanh V cho he mang dien W500 tren ZWCAD."
    - "Ve tuyen ong thep 3 net DN100 cao do +3400mm qua cac toa do..."
-
-   [AutoLISP Studio - Viet & Test LISP tu dong]
-   - "Dung AutoLISP Studio viet lenh VEONG3 ve doan ong 3 net va chen
-      phu kien elbow co ghi dong bo XDATA PIPE3_DRAW, kiem tra va chay thu
-      tren ban ve nhap."
-   - "Doc va giai thich file LISP cu nay, refactor gon setq roi boc *error*
-      va UndoMark."
-
-   [Quan ly Skill nguoi dung]
-   - "Bien quy trinh boc khoi luong ong PCCC vua lam thanh mot skill rieng."
-   - "Liet ke cac skill hien co va sua lai skill boc-ong-pccc."
 
 4. TUY CHINH DINH MUC GIA DO:
    - Mo file C:\CAD_AI_CONNECT\mep_norms.json bang Notepad de chinh
@@ -41,19 +30,3 @@
    - Danh sach: cadai-orchestrator, cadai-boq-qs, cadai-mep-drafter, cadai-qa-auditor
    - Kiem tra tren Antigravity: Plugins -> Installed -> Custom Agents
    - Huong dan chi tiet: C:\CAD_AI_CONNECT\HUONG_DAN_CAI_AGENTS_ANTIGRAVITY.md
-
-6. AUTOLISP STUDIO (14 TOOL TICH HOP):
-   - Kho tri thuc & du an: C:\CAD_AI_CONNECT\LISP_STUDIO\
-     (gom knowledge_base\snippets.json, templates.json, projects\, dist\)
-   - Uu tien MEP: moi lenh viet ve ong hoac phu kien (fitting/elbow/tee/
-     reducer/valve) tu dong chon template ghi dong bo XDATA PIPE3_DRAW
-     (6 truong: system, category, direction, size, riser, z_elev),
-     tuong thich truc tiep PIPE3_XDATA.lsp va TK3.
-   - An toan: lisp_test chi nap tren BAN VE NHAP trong (khong bao gio nap
-     vao ban ve dang lam viec), luu co phien ban (_v1, _v2...) + rollback.
-
-7. QUAN LY SKILL NGUOI DUNG (3 TOOL: list_skills, get_skill, save_skill):
-   - Thu muc luu: C:\CAD_AI_CONNECT\skills\
-   - Co san 2 skill mau: autolisp-studio va tao-skill.
-   - Bao ve: save_skill chi luu khi nguoi dung da xem toan van va xac nhan,
-     tu dong chan thong tin mat/API key va doi chieu ten tool co that.

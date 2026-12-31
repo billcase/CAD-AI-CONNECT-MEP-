@@ -4,7 +4,7 @@ setlocal
 set "TARGET_DIR=C:\CAD_AI_CONNECT"
 
 echo ====================================================================
-echo   CAD AI CONNECT (MEP) v9 (1.8.0) - GO CAI DAT
+echo   CAD AI CONNECT (MEP) - GO CAI DAT
 echo ====================================================================
 echo.
 if exist "%TARGET_DIR%\.venv\Scripts\python.exe" (
@@ -16,10 +16,6 @@ if exist "%TARGET_DIR%\.venv\Scripts\python.exe" (
     )
 )
 
-echo.
-echo [LUU Y] Neu xoa toan bo thu muc %TARGET_DIR%, cac file LISP tu viet trong
-echo         LISP_STUDIO\ va cac skill tu tao trong skills\ cung se bi xoa.
-echo         Hay sao luu truoc neu ban muon giu lai!
 set /p DEL_DIR="Ban co muon xoa luon thu muc C:\CAD_AI_CONNECT khong? [Y/N] <N>: "
 if /I "%DEL_DIR%"=="Y" (
     rmdir /S /Q "%TARGET_DIR%"
