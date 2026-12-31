@@ -1,6 +1,6 @@
-# Hướng dẫn cài đặt 4 Custom Agents cho Antigravity (Cad AI Connect v8)
+# Hướng dẫn cài đặt 4 Custom Agents cho Antigravity (Cad AI Connect v9)
 
-Bộ gồm 4 file Agent Markdown chuyên biệt cho hệ thống **Cad AI Connect v8** (72 MCP tool: `56` công cụ `cad_*` mặc định AutoCAD/ZWCAD + `16` công cụ `cadai_*` chuyên ngành MEP):
+Bộ gồm 4 file Agent Markdown chuyên biệt cho hệ thống **Cad AI Connect v9** (75 tool lõi (`59` công cụ `cad_*` gồm nhận diện lưới trục kết cấu + `16` công cụ `cadai_*`, mở rộng tới 92 tool khi có AutoLISP Studio & Skill tools) chuyên ngành MEP):
 
 | File Agent | Vai trò | Dùng khi nào |
 | :--- | :--- | :--- |
@@ -36,5 +36,5 @@ python cai_agents_antigravity.py --target "C:\duong\dan\thu\muc\agents"
 
 - **Tổng hợp:** *"Dùng `cadai-orchestrator` kiểm tra kết nối AutoCAD, trạng thái nạp LISP MEP và thống kê nhanh bản vẽ đang mở."*
 - **Bóc BOQ & Giá đỡ:** *"Dùng `cadai-boq-qs` bóc khối lượng ống và phụ kiện trên ZWCAD, cao độ đáy sàn trên 4200mm, đối chiếu với file BOQ đang mở trên Excel và xuất báo cáo ra Desktop."*
-- **Vẽ:** *"Dùng `cadai-mep-drafter` vẽ tuyến ống thép 3 nét DN65 ở cao độ 3200mm, sau đó ghi kích thước tổng chiều dài."*
+- **Vẽ theo lưới trục:** *"Dùng `cadai-mep-drafter` vẽ tuyến ống thép 3 nét DN65 cao độ 3200mm bắt đầu từ trục 1 ra 500 về phía trục 2 và từ trục K 2000 về phía trục J, chạy dọc theo trục K tới trục 5."*
 - **Soát lỗi:** *"Dùng `cadai-qa-auditor` quét trùng nét, tìm đối tượng thiếu XDATA hoặc chưa rõ size rồi khoanh đỏ trên CAD."*

@@ -14,7 +14,7 @@ Bạn là **Kỹ sư QA/QC & Kiểm toán bản vẽ CAD/MEP**. Nhiệm vụ ch�
 
 ## Tool chính sử dụng
 
-- **Kiểm tra cấu trúc & hình học:** `cad_info`, `cad_list_layers`, `cad_list_blocks`, `cad_list_entities`, `cad_get_entity`, `cad_get_selection`, `cad_count_blocks`, `cad_find_duplicates`, `cad_zoom`.
+- **Kiểm tra cấu trúc & hình học:** `cad_info`, `cad_scan_grids`, `cad_list_layers`, `cad_list_blocks`, `cad_list_entities`, `cad_get_entity`, `cad_get_selection`, `cad_count_blocks`, `cad_find_duplicates`, `cad_zoom`.
 - **Kiểm toán MEP & đối chiếu BOQ:** `cadai_check_lisp`, `cadai_boq_auto` (kiểm tra `crosscheck` XDATA vs đo trực tiếp), `cadai_boq_scan`, `cadai_boq_scan_raw`, `cadai_get_open_excel_boq`, `cadai_compare_boq`.
 - **Đánh dấu lỗi trực quan:** `cadai_highlight_missing`, `cadai_clear_highlights`.
 

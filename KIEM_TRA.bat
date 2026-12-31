@@ -14,7 +14,7 @@ if exist "%D%" (
 
 echo.
 echo === 2. Python va thu vien ===
-"%PY%" -c "import sys, mcp, win32com.client, openpyxl; sys.path.insert(0, r'C:\CAD_AI_CONNECT'); import cadai_cad_ops, cadai_mep_engine, cadai_boq_compare; assert hasattr(cadai_mep_engine, 'build_hybrid_boq') and hasattr(cadai_mep_engine, 'detect_1line_valves_and_accessories'); print(sys.executable, 'OK v8 (72 MCP tools + Auto Hybrid BOQ + 13 van 1-net + 15 van 2-3 net ready)')"
+"%PY%" -c "import sys, mcp, win32com.client, openpyxl; sys.path.insert(0, r'C:\CAD_AI_CONNECT'); import cadai_cad_ops, cadai_grid_ops, cadai_mep_engine, cadai_boq_compare; assert hasattr(cadai_grid_ops, 'resolve_grid_point') and hasattr(cadai_mep_engine, 'build_hybrid_boq'); print(sys.executable, 'OK v9 (Grid Axis Recognition + Auto Hybrid BOQ + 13 van 1-net + 15 van 2-3 net ready)')"
 
 echo.
 echo === 3. Ket noi COM toi AutoCAD / ZWCAD (mo san 1 file dwg) ===

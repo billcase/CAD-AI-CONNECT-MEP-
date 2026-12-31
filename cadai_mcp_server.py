@@ -1,13 +1,14 @@
 """
 cadai_mcp_server.py - MCP Server đầy đủ cho Cad AI Connect (AutoCAD & ZWCAD)
-Gồm 4 bộ công cụ hợp nhất (tổng 89 tool):
-  A. FULL CÔNG CỤ MẶC ĐỊNH CỦA AUTOCAD / ZWCAD (56 tool `cad_*`):
+Gồm 4 bộ công cụ hợp nhất (tổng 92 tool):
+  A. FULL CÔNG CỤ MẶC ĐỊNH CỦA AUTOCAD / ZWCAD (59 tool `cad_*`):
      - Quản lý bản vẽ & Khung nhìn (info, list/use/new/open/save, undo, redo, zoom)
      - Đọc & Kiểm tra (get_selection, list_layers, list_blocks, list_entities, get_entity, measure, count_blocks, find_duplicates)
      - Vẽ cơ bản (line, polyline, polyline3d, rectangle, circle, arc, ellipse, spline, point, text, mtext, hatch, insert_block, create_block)
      - Ghi kích thước & Ghi chú (dim_linear, dim_aligned, dim_radius, dim_diameter, dim_angular, leader)
      - Chỉnh sửa (move, copy, rotate, scale, mirror, offset, array_rect, array_polar, fillet, chamfer, explode, join, set_props, delete)
      - Layer & Tương tác (manage_layer, pick_points, pick_objects, run_command, run_lisp)
+     - Hệ lưới trục kết cấu (cad_scan_grids, cad_grid_point, cad_grid_path)
   B. BỘ CÔNG CỤ CHUYÊN NGÀNH CƠ ĐIỆN MEP (16 tool `cadai_*`):
      - Kiểm tra LISP, Bóc khối lượng chuẩn XDATA 5 hệ, Bóc bản vẽ thường không XDATA (1/2/3 nét),
        Tính giá đỡ (Support) theo cao độ đáy sàn trên (H_sàn - Z_ống), Xuất Excel BOQ công thức động,
@@ -37,8 +38,17 @@ from typing import Any, Dict, List, Optional
 from mcp.server.fastmcp import FastMCP
 
 import cadai_cad_ops as cad
-from cadai_autolisp_studio import register_autolisp_studio
-from cadai_skill_tools import register_skill_tools
+from cadai_grid_ops import detect_grids, resolve_grid_path, resolve_grid_point
+
+try:
+    from cadai_autolisp_studio import register_autolisp_studio
+except ImportError:
+    register_autolisp_studio = None
+
+try:
+    from cadai_skill_tools import register_skill_tools
+except ImportError:
+    register_skill_tools = None
 from cadai_boq_compare import (
     compare_boq_datasets,
     load_reference_boq,
@@ -116,7 +126,7 @@ class CADBridge:
         cmds = []
         if os.path.exists(BOQ_BRIDGE_LSP):
             p = self._lsp_path(BOQ_BRIDGE_LSP)
-            cmds.append(f'(if (or (not cadai:scan-raw) (not (numberp *cadai:bridge-ver*)) (< *cadai:bridge-ver* 8)) (load "{p}"))')
+            cmds.append(f'(if (or (not cadai:scan-raw) (not (numberp *cadai:bridge-ver*)) (< *cadai:bridge-ver* 9)) (load "{p}"))')
         if os.path.exists(DRAW_BRIDGE_LSP):
             p = self._lsp_path(DRAW_BRIDGE_LSP)
             cmds.append(f'(if (not cadai:draw-ong1) (load "{p}"))')
@@ -242,7 +252,7 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
     bridge = CADBridge(cad_type)
 
     # ==========================================================================
-    # PHẦN A: FULL CÔNG CỤ MẶC ĐỊNH CỦA AUTOCAD / ZWCAD (56 TOOLS)
+    # PHẦN A: FULL CÔNG CỤ MẶC ĐỊNH CỦA AUTOCAD / ZWCAD (59 TOOLS)
     # ==========================================================================
 
     # --- A1. Quản lý bản vẽ & Khung nhìn ---
@@ -740,6 +750,63 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
         """Thực thi biểu thức AutoLISP (hỗ trợ nhiều dòng, không mở hộp thoại) và nhận lại giá trị trả về."""
         return bridge.run_lisp_expr(expression, timeout_s=20.0)
 
+    # --- A8. Nhận diện Hệ lưới trục kết cấu & Tính tọa độ theo trục (Grid / Axis) ---
+    @mcp.tool()
+    def cad_scan_grids(scope_layer: str = "") -> Dict[str, Any]:
+        """
+        Quét và nhận diện toàn bộ hệ lưới trục kết cấu trên bản vẽ đang mở (Block có ATTRIB như '축열기호',
+        vòng tròn CIRCLE + TEXT/MTEXT, hoặc chữ thẳng hàng trên layer trục).
+        Trả về:
+          - x_axes: các trục đứng (VD: 1, 2, 3... xếp hàng ngang -> xác định tọa độ X cố định, chiếu dọc theo Y)
+          - y_axes: các trục ngang (VD: K, J, I, H... xếp cột dọc -> xác định tọa độ Y cố định, chiếu dọc theo X)
+        Luôn gọi tool này (hoặc cad_grid_point / cad_grid_path) trước khi vẽ theo yêu cầu kiểu "từ trục 1 ra 500 về phía trục 2".
+        """
+        lay_arg = f'"{scope_layer}"' if scope_layer else "nil"
+        raw = bridge.call_lisp_json(f'(cadai:scan-grids "{{out}}" {lay_arg})', timeout_s=25.0)
+        return detect_grids(raw)
+
+    @mcp.tool()
+    def cad_grid_point(
+        x_axis: str,
+        y_axis: str,
+        x_offset: float = 0.0,
+        x_toward: str = "",
+        y_offset: float = 0.0,
+        y_toward: str = "",
+        z: float = 0.0,
+        scope_layer: str = "",
+    ) -> Dict[str, Any]:
+        """
+        Tính tọa độ [X, Y, Z] chính xác từ giao 2 trục kết cấu + khoảng dịch chuyển có hướng về phía trục lân cận.
+        Ví dụ: "từ trục 1 ra 500 về phía trục 2 và từ trục K 2000 về phía trục J"
+          -> cad_grid_point(x_axis="1", x_offset=500, x_toward="2", y_axis="K", y_offset=2000, y_toward="J")
+        Tự động nhận diện đúng phương X/Y ngay cả khi truyền ngược thứ tự x_axis và y_axis.
+        """
+        grids = cad_scan_grids(scope_layer=scope_layer)
+        return resolve_grid_point(
+            grids,
+            x_axis=x_axis, y_axis=y_axis,
+            x_offset=x_offset, x_toward=x_toward,
+            y_offset=y_offset, y_toward=y_toward,
+            z=z,
+        )
+
+    @mcp.tool()
+    def cad_grid_path(
+        waypoints: List[Dict[str, Any]],
+        scope_layer: str = "",
+    ) -> Dict[str, Any]:
+        """
+        Quy đổi danh sách nhiều điểm theo hệ lưới trục thành mảng tọa độ [[x1,y1], [x2,y2], ...] để truyền thẳng
+        vào các tool vẽ ống/máng/polyline (`cadai_draw_pipe3`, `cadai_draw_t4`, `cadai_draw_ong1`, `cad_draw_polyline`...).
+        Mỗi waypoint hỗ trợ:
+          - 2 trục đầy đủ: {"x_axis":"1","x_offset":500,"x_toward":"2","y_axis":"K","y_offset":2000,"y_toward":"J"}
+          - 1 trục (giữ trục kia của điểm trước): {"x_axis":"5"} hoặc {"y_axis":"H","y_offset":1000,"y_toward":"I"}
+          - Dịch tương đối: {"dx":3000,"dy":0} hoặc tọa độ trực tiếp {"x":1000,"y":2000}.
+        """
+        grids = cad_scan_grids(scope_layer=scope_layer)
+        return resolve_grid_path(grids, waypoints=waypoints)
+
     # ==========================================================================
     # PHẦN B: BỘ CÔNG CỤ CHUYÊN NGÀNH CƠ ĐIỆN MEP (16 TOOLS)
     # ==========================================================================
@@ -1029,12 +1096,13 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
     # PHẦN C: AUTOLISP STUDIO — MÔI TRƯỜNG VIẾT & QUẢN LÝ LISP TÍCH HỢP (14 TOOLS)
     # Gồm 5 module hợp nhất: Runtime Bridge, Knowledge Base, Composer, Validator, Project Manager
     # ==========================================================================
-    register_autolisp_studio(
-        mcp,
-        bridge=bridge,
-        default_cad=cad_type,
-        trusted_tmp_dir=BASE_DIR,
-    )
+    if register_autolisp_studio is not None:
+        register_autolisp_studio(
+            mcp,
+            bridge=bridge,
+            default_cad=cad_type,
+            trusted_tmp_dir=BASE_DIR,
+        )
 
     # ==========================================================================
     # PHẦN D: QUẢN LÝ SKILL NGƯỜI DÙNG (3 TOOLS: list_skills, get_skill, save_skill)
@@ -1047,11 +1115,12 @@ def create_server(cad_type: str = "autocad") -> FastMCP:
             return list(mcp.tools.keys())
         return []
 
-    register_skill_tools(
-        mcp,
-        skills_dir=SKILLS_DIR,
-        get_registered_tools=_get_registered_tool_names,
-    )
+    if register_skill_tools is not None:
+        register_skill_tools(
+            mcp,
+            skills_dir=SKILLS_DIR,
+            get_registered_tools=_get_registered_tool_names,
+        )
 
     return mcp
 

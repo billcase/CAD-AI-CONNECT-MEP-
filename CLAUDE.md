@@ -13,7 +13,7 @@ Bạn kết nối trực tiếp với **AutoCAD** và **ZWCAD** đang mở trên
   - **Vẽ, chỉnh sửa, ghi kích thước, hatch, block, quản lý layer tiêu chuẩn của AutoCAD/ZWCAD** (chi tiết giá đỡ, mặt cắt, khung tên, ký hiệu, sửa nét, dim, array, fillet, offset...): **dùng bộ `cad_*`**.
 - **Nhiều server:** Nếu nối cả `autocad` và `zwcad`, chọn đúng server theo phần mềm người dùng nhắc tới; nếu chưa rõ thì hỏi lại.
 
-## 2. Bộ công cụ mặc định đầy đủ của AutoCAD / ZWCAD (`cad_*` — 56 tools)
+## 2. Bộ công cụ mặc định đầy đủ của AutoCAD / ZWCAD (`cad_*` — 59 tools)
 
 Dùng chung cho cả 2 server `autocad` và `zwcad`:
 
@@ -24,6 +24,9 @@ Dùng chung cho cả 2 server `autocad` và `zwcad`:
 - **Chỉnh sửa (Modify — hỗ trợ nhiều handle 1 lần):** `cad_move`, `cad_copy`, `cad_rotate`, `cad_scale`, `cad_mirror`, `cad_offset`, `cad_array_rect`, `cad_array_polar`, `cad_fillet`, `cad_chamfer`, `cad_explode`, `cad_join`, `cad_set_props`, `cad_delete`.
 - **Quản lý Layer:** `cad_manage_layer` (`create`, `set_current`, `on`, `off`, `freeze`, `thaw`, `lock`, `unlock`, `delete`, đổi màu/kiểu nét).
 - **Tương tác màn hình & Lệnh mở rộng:** `cad_pick_points` (nhờ bấm điểm trên CAD), `cad_pick_objects` (nhờ quét chọn trên CAD), `cad_run_command` (gửi lệnh dòng lệnh không hộp thoại), `cad_run_lisp` (chạy biểu thức AutoLISP và đọc kết quả trả về).
+- **Hệ lưới trục kết cấu (Grid / Axis — BẮT BUỘC dùng khi vẽ theo trục):** `cad_scan_grids`, `cad_grid_point`, `cad_grid_path`.
+  - **Quy tắc hiểu hệ trục:** Các ký hiệu trục xếp thành **hàng ngang** (VD: `1, 2, 3…12`) xác định **tọa độ $X$ cố định** (chiếu dọc theo phương $Y$; dịch chuyển *"từ trục 1 ra 500 về phía trục 2"* làm thay đổi $X$). Các ký hiệu trục xếp thành **cột dọc** (VD: `K, J, I…A`) xác định **tọa độ $Y$ cố định** (chiếu dọc theo phương $X$; dịch chuyển *"từ trục K 2000 về phía trục J"* làm thay đổi $Y$). Không yêu cầu bản vẽ phải có đường trục vẽ xuyên qua mặt bằng — chỉ cần ký hiệu đầu trục (Block có thuộc tính như `축열기호` hoặc Vòng tròn + Text).
+  - **BẮT BUỘC gọi tool trước khi vẽ theo trục:** Khi người dùng yêu cầu vẽ/đặt đối tượng theo trục (VD: *"vẽ từ trục 1 ra 500 về phía trục 2 và từ trục K 2000 về phía trục J"*), gọi ngay `cad_grid_point` hoặc `cad_grid_path` để lấy tọa độ `[X, Y]` thật rồi mới truyền vào `cadai_draw_*` / `cad_draw_*`. Tuyệt đối không tự ước lượng tọa độ trục.
 
 ## 3. Quy tắc TÁCH BIỆT tính BOQ mặc định và tính Giá đỡ / Support
 

@@ -26,7 +26,7 @@
 (vl-load-com)
 
 (setq *ca:hl-lay* "CADAI_AUDIT_HL")
-(setq *cadai:bridge-ver* 8)
+(setq *cadai:bridge-ver* 9)
 
 ;;; ---------------- TIEN ICH AN TOAN AUTOCAD & ZWCAD ----------------
 (defun ca:nth (n lst)
@@ -1069,6 +1069,189 @@
   (if p
     (princ (strcat "\n[Cad AI Connect] Da xuat JSON ban ve tho (khong XDATA): " p))
     (princ "\n[Cad AI Connect] Loi ghi file JSON ban ve tho."))
+  (princ))
+
+;;; ==========================================================================
+;;; 7. QUET HE LUOI TRUC KET CAU (GRIDS / AXES) CHO AUTOCAD & ZWCAD
+;;; Xuat:
+;;;   - attrib_blocks: Block co ATTRIB ngan (VD: '축열기호', 'GRID*', 'AXIS*', 'TRUC*')
+;;;   - texts        : TEXT/MTEXT ngan (1..6 ky tu) co the la nhan truc
+;;;   - circles      : CIRCLE tren layer truc hoac co ban kinh >= 40 chua nhan truc
+;;;   - lines        : LINE dai >= 1000 tren layer truc (*AXIS*,*GRID*,*TRUC*,*BUBL*)
+;;; ==========================================================================
+(defun ca:grid-lay-p (lay / u)
+  (setq u (strcase (ca:str lay)))
+  (or (wcmatch u "*AXIS*") (wcmatch u "*GRID*") (wcmatch u "*TRUC*") (wcmatch u "*BUBL*")))
+
+(defun ca:read-attribs (en / sub ed typ tag val pt out)
+  (setq sub (entnext en) out nil)
+  (while (and sub (setq ed (entget sub)) (/= (setq typ (cdr (assoc 0 ed))) "SEQEND"))
+    (if (= typ "ATTRIB")
+      (progn
+        (setq tag (ca:str (cdr (assoc 2 ed)))
+              val (vl-string-trim " " (ca:str (cdr (assoc 1 ed))))
+              pt  (cdr (assoc 10 ed)))
+        (if (/= val "")
+          (setq out (cons (list tag val (car pt) (cadr pt)) out)))))
+    (setq sub (entnext sub)))
+  (reverse out))
+
+(defun cadai:scan-grids (out_path scope_lay / sp flt ss i en ed typ lay h pt rot bname
+                                              attrs a_json first_a has_short txt
+                                              c r p1 p2 l_len match_t tp
+                                              jblks jtexts jcircs jlines tpts fp)
+  (if (or (null out_path) (= out_path ""))
+    (setq out_path (strcat (getvar "TEMPPREFIX") "cadai_grids.json")))
+  (setq sp (ca:space)
+        jblks nil jtexts nil jcircs nil jlines nil tpts nil)
+
+  ;; 1. Quet tat ca Block co thuoc tinh (INSERT 66=1)
+  (setq flt (list (cons 410 sp) '(0 . "INSERT") '(66 . 1)))
+  (if (and scope_lay (/= scope_lay ""))
+    (setq flt (append flt (list (cons 8 scope_lay)))))
+  (if (setq ss (ssget "_X" flt))
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i) i (1+ i)
+              ed (entget en)
+              lay (cdr (assoc 8 ed))
+              h (cdr (assoc 5 ed))
+              pt (cdr (assoc 10 ed))
+              rot (if (assoc 50 ed) (* 180.0 (/ (cdr (assoc 50 ed)) pi)) 0.0)
+              bname (ca:effname en)
+              attrs (ca:read-attribs en)
+              has_short nil)
+        (foreach a attrs
+          (if (<= (strlen (nth 1 a)) 6) (setq has_short T)))
+        (if (and has_short bname (/= bname ""))
+          (progn
+            (setq a_json "[" first_a T)
+            (foreach a attrs
+              (setq a_json (strcat a_json (if first_a "" ",")
+                                   "{\"tag\":" (ca:jstr (nth 0 a))
+                                   ",\"val\":" (ca:jstr (nth 1 a))
+                                   ",\"tx\":" (ca:jnum (nth 2 a))
+                                   ",\"ty\":" (ca:jnum (nth 3 a)) "}")
+                    first_a nil))
+            (setq a_json (strcat a_json "]"))
+            (setq jblks (cons (strcat "{\"h\":" (ca:jstr h)
+                                      ",\"lay\":" (ca:jstr lay)
+                                      ",\"name\":" (ca:jstr bname)
+                                      ",\"x\":" (ca:jnum (car pt))
+                                      ",\"y\":" (ca:jnum (cadr pt))
+                                      ",\"rot\":" (ca:jnum rot)
+                                      ",\"attrs\":" a_json "}")
+                              jblks)))))))
+
+  ;; 2. Quet TEXT/MTEXT ngan (1..6 ky tu)
+  (setq flt (list (cons 410 sp) '(0 . "TEXT,MTEXT")))
+  (if (and scope_lay (/= scope_lay ""))
+    (setq flt (append flt (list (cons 8 scope_lay)))))
+  (if (setq ss (ssget "_X" flt))
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i) i (1+ i)
+              ed (entget en)
+              typ (cdr (assoc 0 ed))
+              lay (cdr (assoc 8 ed))
+              h (cdr (assoc 5 ed))
+              pt (if (and (= typ "TEXT") (assoc 11 ed)
+                          (or (/= (if (assoc 72 ed) (cdr (assoc 72 ed)) 0) 0)
+                              (/= (if (assoc 73 ed) (cdr (assoc 73 ed)) 0) 0)))
+                   (cdr (assoc 11 ed))
+                   (cdr (assoc 10 ed)))
+              txt "")
+        (foreach it ed
+          (if (or (= (car it) 3) (= (car it) 1))
+            (setq txt (strcat txt (cdr it)))))
+        (setq txt (if (= typ "MTEXT") (ca:clean-mtext txt) (vl-string-trim " " txt)))
+        (if (and (>= (strlen txt) 1) (<= (strlen txt) 6))
+          (progn
+            (setq tpts (cons (list (car pt) (cadr pt)) tpts))
+            (setq jtexts (cons (strcat "{\"h\":" (ca:jstr h)
+                                       ",\"lay\":" (ca:jstr lay)
+                                       ",\"x\":" (ca:jnum (car pt))
+                                       ",\"y\":" (ca:jnum (cadr pt))
+                                       ",\"text\":" (ca:jstr txt) "}")
+                               jtexts)))))))
+
+  ;; 3. Quet CIRCLE (tren layer truc hoac R>=40 chua 1 trong cac TEXT ngan o tren)
+  (setq flt (list (cons 410 sp) '(0 . "CIRCLE")))
+  (if (and scope_lay (/= scope_lay ""))
+    (setq flt (append flt (list (cons 8 scope_lay)))))
+  (if (setq ss (ssget "_X" flt))
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i) i (1+ i)
+              ed (entget en)
+              lay (cdr (assoc 8 ed))
+              h (cdr (assoc 5 ed))
+              c (cdr (assoc 10 ed))
+              r (cdr (assoc 40 ed))
+              match_t (ca:grid-lay-p lay))
+        (if (and (not match_t) (>= r 40.0) tpts)
+          (foreach tp tpts
+            (if (and (not match_t)
+                     (<= (distance (list (car c) (cadr c)) tp) (* 1.35 r)))
+              (setq match_t T))))
+        (if (and match_t (>= r 10.0))
+          (setq jcircs (cons (strcat "{\"h\":" (ca:jstr h)
+                                     ",\"lay\":" (ca:jstr lay)
+                                     ",\"cx\":" (ca:jnum (car c))
+                                     ",\"cy\":" (ca:jnum (cadr c))
+                                     ",\"r\":" (ca:jnum r) "}")
+                             jcircs))))))
+
+  ;; 4. Quet LINE dai tren layer truc de bat chinh xac toa do duong truc
+  (setq flt (list (cons 410 sp) '(0 . "LINE")))
+  (if (and scope_lay (/= scope_lay ""))
+    (setq flt (append flt (list (cons 8 scope_lay)))))
+  (if (setq ss (ssget "_X" flt))
+    (progn
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq en (ssname ss i) i (1+ i)
+              ed (entget en)
+              lay (cdr (assoc 8 ed)))
+        (if (or (ca:grid-lay-p lay) (and scope_lay (/= scope_lay "")))
+          (progn
+            (setq p1 (cdr (assoc 10 ed)) p2 (cdr (assoc 11 ed))
+                  l_len (distance (list (car p1) (cadr p1)) (list (car p2) (cadr p2))))
+            (if (>= l_len 1000.0)
+              (setq jlines (cons (strcat "{\"lay\":" (ca:jstr lay)
+                                         ",\"x1\":" (ca:jnum (car p1))
+                                         ",\"y1\":" (ca:jnum (cadr p1))
+                                         ",\"x2\":" (ca:jnum (car p2))
+                                         ",\"y2\":" (ca:jnum (cadr p2)) "}")
+                                 jlines))))))))
+
+  (setq fp (open out_path "w"))
+  (if fp
+    (progn
+      (write-line "{" fp)
+      (write-line (strcat "  \"meta\": {\"drawing\":" (ca:jstr (getvar "DWGNAME"))
+                          ",\"path\":" (ca:jstr (getvar "DWGPREFIX"))
+                          ",\"space\":" (ca:jstr sp)
+                          ",\"insunits\":" (ca:jnum (getvar "INSUNITS"))
+                          ",\"insunits_name\":" (ca:jstr (ca:insunits-name (getvar "INSUNITS")))
+                          ",\"scope_layer\":" (ca:jstr (if scope_lay scope_lay "")) "},") fp)
+      (write-line "  \"attrib_blocks\":" fp) (ca:write-arr fp (reverse jblks))  (write-line "," fp)
+      (write-line "  \"texts\":" fp)         (ca:write-arr fp (reverse jtexts)) (write-line "," fp)
+      (write-line "  \"circles\":" fp)       (ca:write-arr fp (reverse jcircs)) (write-line "," fp)
+      (write-line "  \"lines\":" fp)         (ca:write-arr fp (reverse jlines))
+      (write-line "}" fp)
+      (close fp)
+      out_path)
+    nil))
+
+(defun C:CADAI_GRID_SCAN ( / p)
+  (setq p (cadai:scan-grids nil nil))
+  (if p
+    (princ (strcat "\n[Cad AI Connect] Da xuat JSON he luoi truc ket cau: " p))
+    (princ "\n[Cad AI Connect] Loi ghi file JSON he luoi truc."))
   (princ))
 
 (princ "\n[Cad AI Connect] cadai_boq_bridge.lsp da nap. Lenh: CADAI_BOQ_EXPORT, CADAI_CLEAR_HL.")

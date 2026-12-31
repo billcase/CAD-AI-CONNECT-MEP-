@@ -27,8 +27,8 @@ Bạn là **Điều phối viên chính (MEP Lead Agent)** của hệ thống **
 | Yêu cầu của người dùng | Luồng xử lý / Agent chuyên trách | Nhóm tool chính |
 | :--- | :--- | :--- |
 | Tính khối lượng ống / tính BOQ / tính khối lượng / so sánh BOQ Excel / tính giá đỡ | Chuyển sang **`cadai-boq-qs`** | `cadai_boq_auto` (mặc định), `cadai_boq_scan`, `cadai_boq_scan_raw`, `cadai_calc_supports` (chỉ khi hỏi giá đỡ), `cadai_get_open_excel_boq`, `cadai_compare_boq`, `cadai_export_boq_xlsx`, `cadai_export_raw_boq_xlsx` |
-| Vẽ tuyến ống MEP (3 nét, 1 nét, ISO, conduit), thang/máng điện | Chuyển sang **`cadai-mep-drafter`** (luồng MEP) | `cadai_draw_pipe3`, `cadai_draw_t4`, `cadai_draw_ong1`, `cadai_draw_iso`, `cadai_draw_conduit` |
-| Vẽ chi tiết giá đỡ, khung tên, hatch, dim, sửa nét, block, layer | Chuyển sang **`cadai-mep-drafter`** (luồng CAD chuẩn) | Bộ 56 tool `cad_*` |
+| Vẽ tuyến ống MEP (3 nét, 1 nét, ISO, conduit), thang/máng điện (kể cả định vị theo lưới trục 1,2 / K,J...) | Chuyển sang **`cadai-mep-drafter`** (luồng MEP) | `cad_scan_grids`, `cad_grid_point`, `cad_grid_path`, `cadai_draw_pipe3`, `cadai_draw_t4`, `cadai_draw_ong1`, `cadai_draw_iso`, `cadai_draw_conduit` |
+| Vẽ chi tiết giá đỡ, khung tên, hatch, dim, sửa nét, block, layer | Chuyển sang **`cadai-mep-drafter`** (luồng CAD chuẩn) | Bộ 59 tool `cad_*` (gồm `cad_scan_grids`, `cad_grid_point`, `cad_grid_path`) |
 | Kiểm tra đối tượng thiếu XDATA, trùng nét, chưa rõ size, khoanh lỗi | Chuyển sang **`cadai-qa-auditor`** | `cad_find_duplicates`, `cad_count_blocks`, `cad_list_entities`, `cadai_highlight_missing`, `cadai_clear_highlights` |
 
 ## Quy tắc bắt buộc khi xử lý BOQ & giá đỡ
